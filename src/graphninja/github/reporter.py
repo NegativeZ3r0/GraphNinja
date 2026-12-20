@@ -1,0 +1,193 @@
+"""Stage 5: GitHub PR Review publisher with inline code suggestions and summary report."""
+
+from __future__ import annotations
+
+import json
+import os
+from collections import Counter
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+from graphninja.config import GraphNinjaSettings, Severity
+from graphninja.models import AnalysisReport, Finding, PRDiffContext
+
+REPORT_MARKER = "<!-- graphninja-sast-report -->"
+
+_SEVERITY_BADGE: dict[Severity, str] = {
+    Severity.CRITICAL: "CRITICAL",
+    Severity.HIGH: "HIGH",
+    Severity.MEDIUM: "MEDIUM",
+    Severity.LOW: "LOW",
+    Severity.NONE: "NONE",
+}
+
+
+def render_finding_inline_comment(finding: Finding) -> str:
+    """Format a single GitHub PR inline review comment with an optional ```suggestion block."""
+    parts = [
+        f"### [{_SEVERITY_BADGE[finding.severity]}] {finding.title} (`{finding.cwe_id}`)",
+        "",
+        f"**Confidence:** `{finding.confidence}`"
+        + (f" | **Function:** `{finding.vulnerable_function}`" if finding.vulnerable_function else ""),
+        "",
+        finding.explanation,
+    ]
+    if finding.dataflow_summary:
+        parts.extend(["", f"**Dataflow:** `{finding.dataflow_summary}`"])
+    if finding.remediation_notes:
+        parts.extend(["", f"**Remediation:** {finding.remediation_notes}"])
+    if finding.suggested_patch.strip():
+        parts.extend(["", "```suggestion", finding.suggested_patch.rstrip("\n"), "```"])
+    return "\n".join(parts)
+
+
+def render_summary_markdown(report: AnalysisReport) -> str:
+    """Render the top-level Markdown summary posted to the PR review / issue comment."""
+    counts = Counter(f.severity for f in report.findings)
+    lines = [
+        REPORT_MARKER,
+        "## GraphNinja Agentic SAST Report",
+        "",
+        report.executive_summary or "Automated Joern CPG + Gemini security analysis complete.",
+        "",
+        "| Metric | Value |",
+        "| :--- | :--- |",
+        f"| Model | `{report.model}` |",
+        f"| C/C++ Files Indexed (CPG) | {report.cpp_files_indexed} |",
+        f"| PR Changed C/C++ Files | {report.changed_cpp_files} |",
+        f"| Taint Slices Found / Analyzed | {report.taint_slices_found} / {report.taint_slices_analyzed} |",
+        f"| Agent Turns / Joern Tool Calls | {report.agent_turns_used} / {len(report.tool_calls)} |",
+        f"| Findings (Critical / High / Medium / Low) | "
+        f"{counts[Severity.CRITICAL]} / {counts[Severity.HIGH]} / "
+        f"{counts[Severity.MEDIUM]} / {counts[Severity.LOW]} |",
+        "",
+    ]
+
+    if not report.findings:
+        lines.append("No confirmed vulnerabilities were identified in this pull request.")
+        return "\n".join(lines)
+
+    lines.extend(
+        [
+            "### Confirmed Findings",
+            "",
+            "| Severity | CWE | Location | Title |",
+            "| :--- | :--- | :--- | :--- |",
+        ]
+    )
+    for finding in report.findings:
+        loc = f"`{finding.file_path}:{finding.start_line}`"
+        lines.append(
+            f"| **{_SEVERITY_BADGE[finding.severity]}** | `{finding.cwe_id}` | {loc} | {finding.title} |"
+        )
+
+    lines.append("")
+    for idx, finding in enumerate(report.findings, start=1):
+        lines.append(f"<details><summary>{idx}. [{_SEVERITY_BADGE[finding.severity]}] {finding.title}</summary>")
+        lines.append("")
+        lines.append(render_finding_inline_comment(finding))
+        lines.append("")
+        lines.append("</details>")
+        lines.append("")
+
+    return "\n".join(lines)
+
+
+def resolve_pr_context_from_env(settings: GraphNinjaSettings) -> tuple[str, int | None, str]:
+    """Resolve (owner/repo, pr_number, base_sha) from settings or GitHub Actions event payload."""
+    repo = settings.github_repository or os.environ.get("GITHUB_REPOSITORY", "")
+    pr_number = settings.pr_number
+    base_sha = settings.base_sha
+
+    event_path = os.environ.get("GITHUB_EVENT_PATH")
+    if event_path and Path(event_path).is_file():
+        payload = json.loads(Path(event_path).read_text(encoding="utf-8"))
+        pr = payload.get("pull_request") or {}
+        if pr_number is None and pr.get("number"):
+            pr_number = int(pr["number"])
+        if not base_sha and pr.get("base", {}).get("sha"):
+            base_sha = str(pr["base"]["sha"])
+
+    return repo, pr_number, base_sha
+
+
+class GitHubPRReporter:
+    """Publishes GraphNinja findings as GitHub PR reviews with inline code suggestions."""
+
+    def __init__(
+        self,
+        token: str,
+        repository: str,
+        pr_number: int,
+        api_url: str = "https://api.github.com",
+        transport: httpx.BaseTransport | None = None,
+    ) -> None:
+        self._repository = repository
+        self._pr_number = pr_number
+        self._client = httpx.Client(
+            base_url=api_url.rstrip("/"),
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Accept": "application/vnd.github+json",
+                "X-GitHub-Api-Version": "2022-11-28",
+            },
+            timeout=30.0,
+            transport=transport,
+        )
+
+    def close(self) -> None:
+        self._client.close()
+
+    def __enter__(self) -> GitHubPRReporter:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+    def build_review_payload(
+        self,
+        report: AnalysisReport,
+        diff: PRDiffContext,
+    ) -> dict[str, Any]:
+        """Split findings into diff-anchored inline comments and top-level review body."""
+        inline_comments: list[dict[str, Any]] = []
+        for finding in report.findings:
+            if not diff.is_line_in_diff(finding.file_path, finding.end_line):
+                continue
+            comment: dict[str, Any] = {
+                "path": finding.file_path.lstrip("./"),
+                "line": finding.end_line,
+                "side": "RIGHT",
+                "body": render_finding_inline_comment(finding),
+            }
+            if finding.start_line < finding.end_line and diff.is_line_in_diff(
+                finding.file_path, finding.start_line
+            ):
+                comment["start_line"] = finding.start_line
+                comment["start_side"] = "RIGHT"
+            inline_comments.append(comment)
+
+        event = (
+            "REQUEST_CHANGES"
+            if report.highest_severity.rank >= Severity.HIGH.rank
+            else "COMMENT"
+        )
+        return {
+            "event": event,
+            "body": render_summary_markdown(report),
+            "comments": inline_comments,
+        }
+
+    def publish(self, report: AnalysisReport, diff: PRDiffContext) -> dict[str, Any]:
+        """Post a PR review (with inline suggestions), falling back to an issue comment on 422."""
+        payload = self.build_review_payload(report, diff)
+        review_url = f"/repos/{self._repository}/pulls/{self._pr_number}/reviews"
+        resp = self._client.post(review_url, json=payload)
+        if resp.status_code == 422 and payload["comments"]:
+            # Some line numbers may not map cleanly to GitHub's diff position; retry summary-only
+            payload["comments"] = []
+            resp = self._client.post(review_url, json=payload)
+        resp.raise_for_status()
+        return dict(resp.json())

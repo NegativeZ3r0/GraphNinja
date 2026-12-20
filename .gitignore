@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+dist/
+build/
+*.egg-info/
+.graphninja/
+cpg.bin
+graphninja-report.json
+graphninja-report.md
+.env
+joern/

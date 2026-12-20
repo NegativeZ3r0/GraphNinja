@@ -1,0 +1,71 @@
+"""Typer CLI for local runs (`graphninja analyze`) and GitHub Actions (`graphninja action`)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Annotated
+
+import typer
+from rich.console import Console
+
+from graphninja.config import GraphNinjaSettings, Severity
+from graphninja.pipeline import run_pipeline
+
+app = typer.Typer(
+    name="graphninja",
+    help="GraphNinja — Agentic C/C++ SAST pipeline powered by Joern CPG + Google Gemini.",
+    no_args_is_help=True,
+)
+console = Console()
+
+
+@app.command()
+def analyze(
+    repo: Annotated[Path, typer.Option(help="Path to the C/C++ git repository.")] = Path("."),
+    base_sha: Annotated[str, typer.Option(help="Base commit SHA or branch name.")] = "",
+    head_sha: Annotated[str, typer.Option(help="Feature branch commit SHA or ref.")] = "HEAD",
+    model: Annotated[str, typer.Option(help="Google Gemini model name.")] = "gemini-2.5-pro",
+    max_turns: Annotated[int, typer.Option(help="Maximum Gemini tool-calling turns.")] = 12,
+    max_slices: Annotated[int, typer.Option(help="Maximum taint slices in LLM context.")] = 25,
+    java_opts: Annotated[str, typer.Option(help="JVM flags for Joern.")] = "-Xmx4g",
+    fail_on: Annotated[Severity, typer.Option(help="Minimum severity that exits non-zero.")] = Severity.HIGH,
+    dry_run: Annotated[bool, typer.Option(help="Skip GitHub API calls and write local reports only.")] = True,
+) -> None:
+    """Run GraphNinja locally against a C/C++ repository diff."""
+    settings = GraphNinjaSettings(
+        repo_path=repo,
+        base_sha=base_sha,
+        head_sha=head_sha,
+        gemini_model=model,
+        max_agent_turns=max_turns,
+        max_slices=max_slices,
+        joern_java_opts=java_opts,
+        fail_on_severity=fail_on,
+        dry_run=dry_run,
+    )
+    report = run_pipeline(settings)
+    if report.should_fail(settings.fail_on_severity):
+        console.print(
+            f"[bold red]Failing check:[/bold red] highest severity `{report.highest_severity.value}` "
+            f">= threshold `{settings.fail_on_severity.value}`."
+        )
+        raise typer.Exit(code=1)
+
+
+@app.command()
+def action(
+    repo: Annotated[Path, typer.Option(help="Checked-out repository directory.")] = Path("."),
+) -> None:
+    """Run GraphNinja inside a GitHub Action container using GRAPHNINJA_* env vars."""
+    settings = GraphNinjaSettings(repo_path=repo)
+    report = run_pipeline(settings)
+    if report.should_fail(settings.fail_on_severity):
+        console.print(
+            f"[bold red]Failing Action:[/bold red] highest severity `{report.highest_severity.value}` "
+            f">= threshold `{settings.fail_on_severity.value}`."
+        )
+        raise typer.Exit(code=1)
+
+
+if __name__ == "__main__":
+    app()

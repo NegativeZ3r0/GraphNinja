@@ -1,0 +1,60 @@
+[build-system]
+requires = ["hatchling>=1.27.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "graphninja"
+version = "0.1.0"
+description = "Agentic SAST pipeline for C/C++ codebases powered by Joern CPG taint slicing and Google Gemini"
+readme = "README.md"
+requires-python = ">=3.14"
+license = { text = "MIT" }
+authors = [{ name = "GraphNinja Maintainers" }]
+keywords = ["sast", "cpg", "joern", "gemini", "security", "cpp", "github-action"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Topic :: Security",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.14",
+]
+dependencies = [
+    "google-genai>=1.14.0",
+    "httpx>=0.28.1",
+    "pydantic>=2.11.0",
+    "pydantic-settings>=2.9.0",
+    "typer>=0.15.2",
+    "rich>=14.0.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3.5",
+    "pytest-asyncio>=0.26.0",
+    "respx>=0.22.0",
+    "ruff>=0.11.0",
+    "mypy>=1.15.0",
+]
+
+[project.scripts]
+graphninja = "graphninja.cli:app"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/graphninja"]
+
+[tool.ruff]
+target-version = "py314"
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.mypy]
+python_version = "3.14"
+strict = true
+mypy_path = "src"

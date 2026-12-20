@@ -1,0 +1,11 @@
+.git/
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+tests/
+examples/
+.graphninja/
+*.bin
+*.pyc
+__pycache__/

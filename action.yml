@@ -1,0 +1,61 @@
+name: "GraphNinja — Agentic C/C++ SAST"
+description: "Joern CPG taint slicing + Gemini agentic security review with drop-in PR patch suggestions"
+author: "GraphNinja"
+
+branding:
+  icon: "shield"
+  color: "purple"
+
+inputs:
+  gemini-api-key:
+    description: "Google Gemini API key used by the agentic SAST reviewer"
+    required: true
+  github-token:
+    description: "GitHub token with pull-requests:write and contents:read permissions"
+    required: true
+  gemini-model:
+    description: "Gemini model identifier (e.g., gemini-2.5-pro or gemini-2.5-flash)"
+    required: false
+    default: "gemini-2.5-pro"
+  base-sha:
+    description: "Base commit SHA or ref for diff comparison (defaults to PR base SHA)"
+    required: false
+    default: ""
+  head-sha:
+    description: "Head commit SHA or ref for the feature branch (defaults to HEAD)"
+    required: false
+    default: "HEAD"
+  joern-java-opts:
+    description: "JVM memory flags passed to Joern (c2cpg/joern-parse and server)"
+    required: false
+    default: "-Xmx4g"
+  max-agent-turns:
+    description: "Maximum Gemini tool-calling turns per PR review"
+    required: false
+    default: "12"
+  max-slices:
+    description: "Maximum taint slices forwarded into the LLM context window"
+    required: false
+    default: "25"
+  fail-on-severity:
+    description: "Fail the workflow if a finding meets or exceeds this severity (none, low, medium, high, critical)"
+    required: false
+    default: "high"
+  dry-run:
+    description: "If 'true', skip posting to GitHub and write local report artifacts only"
+    required: false
+    default: "false"
+
+outputs:
+  findings-count:
+    description: "Total number of verified vulnerabilities found"
+  highest-severity:
+    description: "Highest severity detected (none, low, medium, high, critical)"
+  report-json:
+    description: "Path to the generated JSON report inside the workspace"
+  report-markdown:
+    description: "Path to the generated Markdown report inside the workspace"
+
+runs:
+  using: "docker"
+  image: "Dockerfile"

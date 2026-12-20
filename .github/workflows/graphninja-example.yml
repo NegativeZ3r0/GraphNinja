@@ -1,0 +1,48 @@
+name: GraphNinja Agentic SAST
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - "**/*.c"
+      - "**/*.cc"
+      - "**/*.cpp"
+      - "**/*.cxx"
+      - "**/*.h"
+      - "**/*.hh"
+      - "**/*.hpp"
+      - "**/*.hxx"
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  graphninja-sast:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout feature branch with full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run GraphNinja SAST
+        id: graphninja
+        uses: your-org/GraphNinja@v0.1.0
+        with:
+          gemini-api-key: ${{ secrets.GEMINI_API_KEY }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          gemini-model: "gemini-2.5-pro"
+          joern-java-opts: "-Xmx4g"
+          max-agent-turns: "12"
+          max-slices: "25"
+          fail-on-severity: "high"
+
+      - name: Upload GraphNinja Report Artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: graphninja-sast-report
+          path: |
+            .graphninja/graphninja-report.json
+            .graphninja/graphninja-report.md
