@@ -427,7 +427,7 @@ val calls = cpg.call.name("{safe_sym}").take({clamped_max}).l.map {{ c =>
   )
 }}
 
-val idents = cpg.identifier.name(symPattern).take({clamped_max}).l.map {{ i =>
+val idents = cpg.identifier.name("{safe_sym}").take({clamped_max}).l.map {{ i =>
   ujson.Obj(
     "kind" -> "identifier",
     "file" -> i.file.name.headOption.getOrElse("<unknown>"),
@@ -474,8 +474,15 @@ def build_inspect_symbol_query(name: str, file_hint: str | None = None) -> str:
     safe_hint = escape_scala_string(file_hint or "")
 
     body = f"""
+def safeRegex(raw: String): String = try {{
+  java.util.regex.Pattern.compile(raw)
+  raw
+}} catch {{
+  case _: java.util.regex.PatternSyntaxException => java.util.regex.Pattern.quote(raw)
+}}
+val namePattern = safeRegex("{safe_name}")
 val hint = "{safe_hint}"
-val methods = cpg.method.name("{safe_name}").filter {{ m =>
+val methods = cpg.method.name(namePattern).filter {{ m =>
   hint.isEmpty || m.filename.endsWith(hint) || m.filename.contains(hint)
 }}.take(3).l
 val methodItems = methods.map {{ m =>
@@ -539,7 +546,7 @@ val calls = cpg.call.name(symPattern).take({clamped_max}).l.map {{ c =>
     "code" -> c.code.take(160)
   )
 }}
-val idents = cpg.identifier.name("{safe_sym}").take({clamped_max}).l.map {{ i =>
+val idents = cpg.identifier.name(symPattern).take({clamped_max}).l.map {{ i =>
   ujson.Obj(
     "kind" -> "ref",
     "loc" -> s"${{i.file.name.headOption.getOrElse("<unknown>")}}:${{i.lineNumber.getOrElse(-1)}}",
