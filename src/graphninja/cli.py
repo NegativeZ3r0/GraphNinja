@@ -8,6 +8,7 @@ from typing import Annotated
 import typer
 from rich.console import Console
 
+from graphninja import __version__
 from graphninja.config import GraphNinjaSettings, Severity
 from graphninja.pipeline import run_pipeline
 
@@ -17,6 +18,44 @@ app = typer.Typer(
     no_args_is_help=True,
 )
 console = Console()
+
+
+def _version_callback(value: bool) -> None:
+    if value:
+        console.print(f"graphninja {__version__}")
+        raise typer.Exit(code=0)
+
+
+@app.callback()
+def main(
+    version: Annotated[
+        bool,
+        typer.Option(
+            "--version",
+            "-V",
+            callback=_version_callback,
+            is_eager=True,
+            help="Show GraphNinja version and exit.",
+        ),
+    ] = False,
+) -> None:
+    """GraphNinja CLI root options."""
+    _ = version
+
+
+def _execute_and_check(settings: GraphNinjaSettings, label: str) -> None:
+    try:
+        report = run_pipeline(settings)
+    except (FileNotFoundError, TimeoutError, ValueError, RuntimeError) as exc:
+        console.print(f"[bold red]Error:[/bold red] {exc}")
+        raise typer.Exit(code=2) from None
+
+    if report.should_fail(settings.fail_on_severity):
+        console.print(
+            f"[bold red]Failing {label}:[/bold red] highest severity `{report.highest_severity.value}` "
+            f">= threshold `{settings.fail_on_severity.value}`."
+        )
+        raise typer.Exit(code=1)
 
 
 @app.command()
@@ -57,13 +96,7 @@ def analyze(
         fail_on_severity=fail_on,
         dry_run=dry_run,
     )
-    report = run_pipeline(settings)
-    if report.should_fail(settings.fail_on_severity):
-        console.print(
-            f"[bold red]Failing check:[/bold red] highest severity `{report.highest_severity.value}` "
-            f">= threshold `{settings.fail_on_severity.value}`."
-        )
-        raise typer.Exit(code=1)
+    _execute_and_check(settings, label="check")
 
 
 @app.command()
@@ -74,13 +107,7 @@ def action(
 ) -> None:
     """Run GraphNinja inside a GitHub Action container using GRAPHNINJA_* env vars."""
     settings = GraphNinjaSettings(repo_path=repo)
-    report = run_pipeline(settings)
-    if report.should_fail(settings.fail_on_severity):
-        console.print(
-            f"[bold red]Failing Action:[/bold red] highest severity `{report.highest_severity.value}` "
-            f">= threshold `{settings.fail_on_severity.value}`."
-        )
-        raise typer.Exit(code=1)
+    _execute_and_check(settings, label="Action")
 
 
 if __name__ == "__main__":

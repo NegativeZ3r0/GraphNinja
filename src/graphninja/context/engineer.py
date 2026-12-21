@@ -103,6 +103,8 @@ def _format_diff_section(diff: PRDiffContext, char_budget: int) -> str:
     parts: list[str] = ["## Pull Request C/C++ Diff Hunks"]
     used = len(parts[0])
     for cf in diff.changed_files:
+        if cf.status == "deleted":
+            continue
         header = f"\n### `{cf.path}` ({cf.status})"
         if used + len(header) > char_budget:
             parts.append(

@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
-from graphninja.git.diff_parser import parse_unified_diff
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from graphninja.git.diff_parser import compute_git_diff, parse_unified_diff
 
 SAMPLE_DIFF = """\
 diff --git a/README.md b/README.md
@@ -36,3 +41,26 @@ def test_parse_unified_diff_filters_non_cpp_and_tracks_lines() -> None:
     assert cf.added_lines == [13, 14]
     assert diff.is_line_in_diff("src/parser.cpp", 13) is True
     assert diff.is_line_in_diff("src/parser.cpp", 99) is False
+
+
+def test_compute_git_diff_reports_shallow_clone_hint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def _fake_run(
+        *_args: object, check: bool = False, **_kwargs: object
+    ) -> subprocess.CompletedProcess[str]:
+        if check:
+            raise subprocess.CalledProcessError(
+                returncode=128, cmd=["git", "diff"], stderr="fatal: bad revision 'abc'"
+            )
+        return subprocess.CompletedProcess(
+            args=["git", "diff"],
+            returncode=128,
+            stdout="",
+            stderr="fatal: no merge base",
+        )
+
+    monkeypatch.setattr("graphninja.git.diff_parser.subprocess.run", _fake_run)
+
+    with pytest.raises(RuntimeError, match="fetch-depth: 0"):
+        compute_git_diff(repo_path=tmp_path, base_sha="abc", head_sha="HEAD")

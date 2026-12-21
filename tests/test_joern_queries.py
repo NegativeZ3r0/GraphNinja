@@ -6,6 +6,8 @@ from graphninja.joern.queries import (
     FILE_END_MARKER,
     FILE_START_MARKER,
     build_call_graph_query,
+    build_find_references_query,
+    build_inspect_symbol_query,
     build_pr_taint_slice_query,
     escape_scala_string,
 )
@@ -45,3 +47,12 @@ def test_pr_taint_slice_query_matches_substring_params_and_pr_method_params() ->
 def test_pr_taint_slice_query_includes_cpp_delete_operator_sink() -> None:
     query = build_pr_taint_slice_query(["src/policy_engine.cpp"])
     assert r"<operator>\\.delete" in query
+
+
+def test_inspect_symbol_and_find_references_guard_invalid_regex() -> None:
+    inspect_q = build_inspect_symbol_query("operator[]")
+    refs_q = build_find_references_query("Foo::bar(int)", trace_to_sink="memcpy(")
+    assert "PatternSyntaxException" in inspect_q
+    assert "Pattern.quote" in inspect_q
+    assert "PatternSyntaxException" in refs_q
+    assert "Pattern.quote" in refs_q

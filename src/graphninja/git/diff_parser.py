@@ -125,7 +125,17 @@ def compute_git_diff(
             resolved_base,
             head_sha,
         ]
-        proc = subprocess.run(fallback_cmd, capture_output=True, text=True, check=True)
+        try:
+            proc = subprocess.run(
+                fallback_cmd, capture_output=True, text=True, check=True
+            )
+        except subprocess.CalledProcessError as exc:
+            stderr = (exc.stderr or "").strip()
+            raise RuntimeError(
+                f"Failed to compute git diff between `{resolved_base}` and `{head_sha}`. "
+                "Ensure the repository is checked out with full history (e.g. `fetch-depth: 0` "
+                f"in actions/checkout). Git stderr: {stderr}"
+            ) from exc
     return parse_unified_diff(
         proc.stdout,
         base_sha=resolved_base,

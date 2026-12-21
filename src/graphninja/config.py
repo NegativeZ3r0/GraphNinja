@@ -22,6 +22,18 @@ DEFAULT_CPP_EXTENSIONS: Final[tuple[str, ...]] = (
     ".h++",
 )
 
+DEFAULT_IGNORED_DIRS: Final[tuple[str, ...]] = (
+    ".git",
+    ".graphninja",
+    ".venv",
+    "node_modules",
+    "build",
+    "cmake-build-debug",
+    "cmake-build-release",
+    "third_party",
+    "vendor",
+)
+
 
 class Severity(StrEnum):
     """Normalized vulnerability severity levels."""
@@ -72,6 +84,7 @@ class GraphNinjaSettings(BaseSettings):
     max_slices: int = Field(default=25, ge=1, le=200)
     max_context_chars: int = Field(default=90_000, ge=8_000, le=400_000)
     target_extensions: tuple[str, ...] = Field(default=DEFAULT_CPP_EXTENSIONS)
+    ignored_dirs: tuple[str, ...] = Field(default=DEFAULT_IGNORED_DIRS)
 
     # Google Gemini API settings
     gemini_api_key: str = Field(default="")

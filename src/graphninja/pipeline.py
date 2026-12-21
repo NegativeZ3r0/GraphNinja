@@ -151,6 +151,8 @@ def run_pipeline(settings: GraphNinjaSettings) -> AnalysisReport:
         taint_slices_found=len(slices),
         taint_slices_analyzed=len(engineered.selected_slices),
         agent_turns_used=agent_result.turns_used,
+        prompt_tokens=agent_result.prompt_tokens,
+        output_tokens=agent_result.output_tokens,
         tool_calls=agent_result.tool_calls,
         findings=agent_result.findings,
         executive_summary=agent_result.executive_summary,

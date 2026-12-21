@@ -5,8 +5,9 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from typer.testing import CliRunner
 
-from graphninja import cli
+from graphninja import __version__, cli
 from graphninja.config import GraphNinjaSettings
 from graphninja.models import PRDiffContext
 from graphninja.pipeline import run_pipeline
@@ -44,3 +45,10 @@ def test_run_pipeline_skips_when_no_cpp_files_changed(
     assert (tmp_path / ".graphninja" / "graphninja-report.md").is_file()
     assert "findings-count=0" in output_file.read_text(encoding="utf-8")
     assert "GraphNinja Agentic SAST Report" in summary_file.read_text(encoding="utf-8")
+
+
+def test_cli_version_flag() -> None:
+    runner = CliRunner()
+    result = runner.invoke(cli.app, ["--version"])
+    assert result.exit_code == 0
+    assert __version__ in result.output

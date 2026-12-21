@@ -52,6 +52,16 @@ def _is_retryable_llm_error(exc: Exception) -> bool:
     return any(marker in message for marker in _RETRYABLE_MARKERS)
 
 
+def _extract_token_usage(response: Any) -> tuple[int, int]:
+    """Safely extract (prompt_tokens, output_tokens) from a Gemini response object."""
+    usage = getattr(response, "usage_metadata", None)
+    if usage is None:
+        return 0, 0
+    prompt_tokens = int(getattr(usage, "prompt_token_count", 0) or 0)
+    output_tokens = int(getattr(usage, "candidates_token_count", 0) or 0)
+    return prompt_tokens, output_tokens
+
+
 SYSTEM_INSTRUCTION = """\
 You are GraphNinja, a defensive CI/CD pull-request code review assistant helping repository
 maintainers improve C/C++ memory safety and code quality. You are reviewing the maintainers' own
@@ -108,6 +118,8 @@ class AgentResult(BaseModel):
     findings: list[Finding] = Field(default_factory=list)
     turns_used: int = 0
     tool_calls: list[ToolCallTrace] = Field(default_factory=list)
+    prompt_tokens: int = 0
+    output_tokens: int = 0
 
 
 def parse_agent_json(raw_text: str) -> _AgentOutputSchema:
@@ -219,6 +231,8 @@ class GeminiSecurityAgent:
 
         traces: list[ToolCallTrace] = []
         turns_used = 0
+        prompt_tokens = 0
+        output_tokens = 0
         final_text = ""
 
         for turn in range(1, self._settings.max_agent_turns + 1):
@@ -238,6 +252,9 @@ class GeminiSecurityAgent:
                     ),
                 ),
             )
+            p_tok, o_tok = _extract_token_usage(response)
+            prompt_tokens += p_tok
+            output_tokens += o_tok
 
             function_calls = list(response.function_calls or [])
             _console.print(
@@ -306,6 +323,9 @@ class GeminiSecurityAgent:
                     response_mime_type="application/json",
                 ),
             )
+            p_tok, o_tok = _extract_token_usage(final_resp)
+            prompt_tokens += p_tok
+            output_tokens += o_tok
             final_text = final_resp.text or ""
             turns_used += 1
 
@@ -315,6 +335,8 @@ class GeminiSecurityAgent:
                 findings=[],
                 turns_used=turns_used,
                 tool_calls=traces,
+                prompt_tokens=prompt_tokens,
+                output_tokens=output_tokens,
             )
 
         if _looks_like_refusal(final_text):
@@ -330,6 +352,8 @@ class GeminiSecurityAgent:
                 findings=[],
                 turns_used=turns_used,
                 tool_calls=traces,
+                prompt_tokens=prompt_tokens,
+                output_tokens=output_tokens,
             )
 
         try:
@@ -366,12 +390,34 @@ class GeminiSecurityAgent:
                     response_mime_type="application/json",
                 ),
             )
+            p_tok, o_tok = _extract_token_usage(repair_resp)
+            prompt_tokens += p_tok
+            output_tokens += o_tok
             turns_used += 1
-            parsed = parse_agent_json(repair_resp.text or "")
+            try:
+                parsed = parse_agent_json(repair_resp.text or "")
+            except ValueError as repair_exc:
+                _console.print(
+                    f"  [yellow]JSON repair pass also failed ({repair_exc}); "
+                    "returning inconclusive report instead of crashing.[/yellow]"
+                )
+                return AgentResult(
+                    executive_summary=(
+                        "Automated review completed, but the model output could not be parsed "
+                        "into the required JSON schema after a repair pass."
+                    ),
+                    findings=[],
+                    turns_used=turns_used,
+                    tool_calls=traces,
+                    prompt_tokens=prompt_tokens,
+                    output_tokens=output_tokens,
+                )
 
         return AgentResult(
             executive_summary=parsed.executive_summary,
             findings=parsed.findings,
             turns_used=turns_used,
             tool_calls=traces,
+            prompt_tokens=prompt_tokens,
+            output_tokens=output_tokens,
         )

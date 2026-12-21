@@ -64,6 +64,13 @@ def render_summary_markdown(report: AnalysisReport) -> str:
         f"| PR Changed C/C++ Files | {report.changed_cpp_files} |",
         f"| Taint Slices Found / Analyzed | {report.taint_slices_found} / {report.taint_slices_analyzed} |",
         f"| Agent Turns / Joern Tool Calls | {report.agent_turns_used} / {len(report.tool_calls)} |",
+        *(
+            [
+                f"| Token Usage (Input / Output) | {report.prompt_tokens:,} / {report.output_tokens:,} |"
+            ]
+            if (report.prompt_tokens or report.output_tokens)
+            else []
+        ),
         f"| Findings (Critical / High / Medium / Low) | "
         f"{counts[Severity.CRITICAL]} / {counts[Severity.HIGH]} / "
         f"{counts[Severity.MEDIUM]} / {counts[Severity.LOW]} |",

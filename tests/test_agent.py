@@ -218,3 +218,39 @@ def test_gemini_agent_handles_refusal_gracefully(tmp_path: Path) -> None:
     assert result.turns_used == 1
     assert result.findings == []
     assert "skipped" in result.executive_summary.lower()
+
+
+def test_agent_tracks_token_usage_and_survives_failed_json_repair(
+    tmp_path: Path,
+) -> None:
+    class _BrokenJSONModelsAPI:
+        def generate_content(self, **_: Any) -> Any:
+            return SimpleNamespace(
+                function_calls=[],
+                candidates=[],
+                text="not valid json at all",
+                usage_metadata=SimpleNamespace(
+                    prompt_token_count=120,
+                    candidates_token_count=30,
+                ),
+            )
+
+    settings = GraphNinjaSettings(
+        repo_path=tmp_path,
+        gemini_api_key="test-key",
+        max_agent_turns=3,
+    )
+    registry = JoernToolRegistry(session=_FakeJoernSession(), repo_path=tmp_path)
+    agent = GeminiSecurityAgent(
+        settings=settings,
+        tool_registry=registry,
+        client=SimpleNamespace(models=_BrokenJSONModelsAPI()),
+    )
+    result = agent.analyze(
+        EngineeredContext(pr_summary="test", prompt_text="review this diff")
+    )
+
+    assert result.findings == []
+    assert "could not be parsed" in result.executive_summary.lower()
+    assert result.prompt_tokens == 240
+    assert result.output_tokens == 60

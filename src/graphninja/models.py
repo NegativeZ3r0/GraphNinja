@@ -161,6 +161,8 @@ class AnalysisReport(BaseModel):
     taint_slices_found: int
     taint_slices_analyzed: int
     agent_turns_used: int
+    prompt_tokens: int = 0
+    output_tokens: int = 0
     tool_calls: list[ToolCallTrace] = Field(default_factory=list)
     findings: list[Finding] = Field(default_factory=list)
     executive_summary: str = ""

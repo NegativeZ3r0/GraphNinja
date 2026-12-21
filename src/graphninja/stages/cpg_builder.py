@@ -6,25 +6,12 @@ import os
 import shutil
 import subprocess
 import time
+from collections.abc import Collection
 from pathlib import Path
 
-from graphninja.config import GraphNinjaSettings
+from graphninja.config import DEFAULT_IGNORED_DIRS, GraphNinjaSettings
 from graphninja.git.diff_parser import is_cpp_file
 from graphninja.models import CPGBuildResult
-
-_IGNORED_DIRS = frozenset(
-    {
-        ".git",
-        ".graphninja",
-        ".venv",
-        "node_modules",
-        "build",
-        "cmake-build-debug",
-        "cmake-build-release",
-        "third_party",
-        "vendor",
-    }
-)
 
 
 def resolve_joern_binary(binary: str) -> str:
@@ -54,11 +41,16 @@ def resolve_joern_binary(binary: str) -> str:
     )
 
 
-def count_cpp_files(repo_path: Path, extensions: tuple[str, ...]) -> int:
+def count_cpp_files(
+    repo_path: Path,
+    extensions: tuple[str, ...],
+    ignored_dirs: Collection[str] = DEFAULT_IGNORED_DIRS,
+) -> int:
     """Count C/C++ source and header files in the checked-out feature branch."""
+    ignored = frozenset(ignored_dirs)
     total = 0
     for _root, dirs, files in os.walk(repo_path):
-        dirs[:] = [d for d in dirs if d not in _IGNORED_DIRS and not d.startswith(".")]
+        dirs[:] = [d for d in dirs if d not in ignored and not d.startswith(".")]
         for filename in files:
             if is_cpp_file(filename, extensions):
                 total += 1
@@ -72,7 +64,9 @@ def build_feature_branch_cpg(settings: GraphNinjaSettings) -> CPGBuildResult:
     work_dir.mkdir(parents=True, exist_ok=True)
     cpg_path = work_dir / "cpg.bin"
 
-    cpp_count = count_cpp_files(repo_root, settings.target_extensions)
+    cpp_count = count_cpp_files(
+        repo_root, settings.target_extensions, settings.ignored_dirs
+    )
     if cpp_count == 0:
         raise FileNotFoundError(f"No C/C++ files found under {repo_root}")
 

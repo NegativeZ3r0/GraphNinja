@@ -312,8 +312,15 @@ def build_method_source_query(method_name: str, file_hint: str | None = None) ->
     safe_hint = escape_scala_string(file_hint or "")
 
     body = f"""
+def safeRegex(raw: String): String = try {{
+  java.util.regex.Pattern.compile(raw)
+  raw
+}} catch {{
+  case _: java.util.regex.PatternSyntaxException => java.util.regex.Pattern.quote(raw)
+}}
+val namePattern = safeRegex("{safe_name}")
 val hint = "{safe_hint}"
-val methods = cpg.method.name("{safe_name}").filter {{ m =>
+val methods = cpg.method.name(namePattern).filter {{ m =>
   hint.isEmpty || m.filename.endsWith(hint) || m.filename.contains(hint)
 }}.take(5).l
 
@@ -420,7 +427,7 @@ val calls = cpg.call.name("{safe_sym}").take({clamped_max}).l.map {{ c =>
   )
 }}
 
-val idents = cpg.identifier.name("{safe_sym}").take({clamped_max}).l.map {{ i =>
+val idents = cpg.identifier.name(symPattern).take({clamped_max}).l.map {{ i =>
   ujson.Obj(
     "kind" -> "identifier",
     "file" -> i.file.name.headOption.getOrElse("<unknown>"),
@@ -486,7 +493,7 @@ val methodItems = methods.map {{ m =>
     "code" -> m.code.take(2500)
   )
 }}
-val types = cpg.typeDecl.name("{safe_name}").take(3).l
+val types = cpg.typeDecl.name(namePattern).take(3).l
 val typeItems = types.map {{ t =>
   ujson.Obj(
     "name" -> t.name,
@@ -517,7 +524,14 @@ def build_find_references_query(
 
     body = f"""
 import io.joern.dataflowengineoss.language._
-val calls = cpg.call.name("{safe_sym}").take({clamped_max}).l.map {{ c =>
+def safeRegex(raw: String): String = try {{
+  java.util.regex.Pattern.compile(raw)
+  raw
+}} catch {{
+  case _: java.util.regex.PatternSyntaxException => java.util.regex.Pattern.quote(raw)
+}}
+val symPattern = safeRegex("{safe_sym}")
+val calls = cpg.call.name(symPattern).take({clamped_max}).l.map {{ c =>
   ujson.Obj(
     "kind" -> "call",
     "loc" -> s"${{c.file.name.headOption.getOrElse("<unknown>")}}:${{c.lineNumber.getOrElse(-1)}}",
@@ -533,9 +547,9 @@ val idents = cpg.identifier.name("{safe_sym}").take({clamped_max}).l.map {{ i =>
     "code" -> i.code.take(160)
   )
 }}
-val sinkPattern = "{safe_sink}"
+val sinkPattern = if ("{safe_sink}".nonEmpty) safeRegex("{safe_sink}") else ""
 val flowItems = if (sinkPattern.nonEmpty) {{
-  val src = cpg.call.name("{safe_sym}").argument.l ++ cpg.parameter.name("{safe_sym}").l ++ cpg.identifier.name("{safe_sym}").l
+  val src = cpg.call.name(symPattern).argument.l ++ cpg.parameter.name(symPattern).l ++ cpg.identifier.name(symPattern).l
   val snk = cpg.call.name(sinkPattern).argument.l ++ cpg.identifier.name(sinkPattern).l
   snk.iterator.reachableByFlows(src.iterator).l.take(5).map {{ f =>
     ujson.Arr.from(f.elements.map {{ e =>
