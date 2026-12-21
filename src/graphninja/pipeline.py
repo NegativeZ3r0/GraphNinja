@@ -19,7 +19,7 @@ from graphninja.joern.session import JoernSession
 from graphninja.llm.agent import GeminiSecurityAgent
 from graphninja.llm.tools import JoernToolRegistry
 from graphninja.models import AnalysisReport
-from graphninja.stages.cpg_builder import build_feature_branch_cpg
+from graphninja.stages.cpg_builder import build_feature_branch_cpg, resolve_joern_binary
 from graphninja.stages.taint_slicer import extract_pr_taint_slices
 
 console = Console()
@@ -86,6 +86,14 @@ def run_pipeline(settings: GraphNinjaSettings) -> AnalysisReport:
     console.print(
         "[bold]Stage 1/5:[/bold] Building full-codebase Joern CPG for feature branch..."
     )
+
+    settings = settings.model_copy(
+        update={
+            "joern_parse_bin": resolve_joern_binary(settings.joern_parse_bin),
+            "joern_bin": resolve_joern_binary(settings.joern_bin),
+        }
+    )
+
     cpg_result = build_feature_branch_cpg(settings)
     console.print(
         f"  Built `{cpg_result.cpg_path.name}` across {cpg_result.cpp_file_count} C/C++ files "
