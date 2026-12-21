@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from graphninja.config import Severity
 
@@ -140,6 +140,14 @@ class Finding(BaseModel):
         description="Drop-in replacement lines for start_line..end_line (no ``` fences).",
     )
     related_slice_ids: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _validate_line_range(self) -> Self:
+        if self.end_line < self.start_line:
+            raise ValueError(
+                f"end_line ({self.end_line}) must be greater than or equal to start_line ({self.start_line})"
+            )
+        return self
 
 
 class AnalysisReport(BaseModel):

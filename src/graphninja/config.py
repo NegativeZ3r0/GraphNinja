@@ -64,6 +64,7 @@ class GraphNinjaSettings(BaseSettings):
     joern_java_opts: str = Field(default="-Xmx4g")
     joern_server_host: str = Field(default="127.0.0.1")
     joern_server_port: int = Field(default=0, ge=0, le=65535)
+    joern_parse_timeout_s: int = Field(default=600, ge=30, le=3600)
     joern_startup_timeout_s: int = Field(default=120, ge=10, le=600)
     joern_query_timeout_s: int = Field(default=90, ge=5, le=600)
 

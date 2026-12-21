@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -24,6 +25,33 @@ _IGNORED_DIRS = frozenset(
         "vendor",
     }
 )
+
+
+def resolve_joern_binary(binary: str) -> str:
+    """Resolve a Joern executable via direct path, PATH, or JOERN_HOME."""
+    candidate = Path(binary)
+    if candidate.is_file():
+        return str(candidate.resolve())
+
+    found = shutil.which(binary)
+    if found:
+        return found
+
+    search_dirs: list[Path] = []
+    joern_home = os.environ.get("JOERN_HOME", "").strip()
+    if joern_home:
+        search_dirs.append(Path(joern_home))
+    search_dirs.append(Path("/opt/joern/joern-cli"))
+
+    for base_dir in search_dirs:
+        probe = base_dir / binary
+        if probe.is_file():
+            return str(probe.resolve())
+
+    raise FileNotFoundError(
+        f"Joern binary `{binary}` was not found on PATH or under JOERN_HOME. "
+        "Install Joern CLI or set JOERN_HOME / GRAPHNINJA_JOERN_BIN."
+    )
 
 
 def count_cpp_files(repo_path: Path, extensions: tuple[str, ...]) -> int:
@@ -61,13 +89,19 @@ def build_feature_branch_cpg(settings: GraphNinjaSettings) -> CPGBuildResult:
     ]
 
     started = time.perf_counter()
-    proc = subprocess.run(
-        cmd,
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    try:
+        proc = subprocess.run(
+            cmd,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=settings.joern_parse_timeout_s,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise TimeoutError(
+            f"Stage 1 (joern-parse) timed out after {settings.joern_parse_timeout_s}s."
+        ) from exc
     elapsed = time.perf_counter() - started
 
     if proc.returncode != 0 or not cpg_path.exists():

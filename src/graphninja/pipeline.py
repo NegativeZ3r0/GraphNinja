@@ -14,6 +14,7 @@ from graphninja.github.reporter import (
     GitHubPRReporter,
     render_summary_markdown,
     resolve_pr_context_from_env,
+    write_github_step_summary,
 )
 from graphninja.joern.session import JoernSession
 from graphninja.llm.agent import GeminiSecurityAgent
@@ -80,6 +81,7 @@ def run_pipeline(settings: GraphNinjaSettings) -> AnalysisReport:
         )
         json_path, md_path = write_report_artifacts(report, settings.resolved_work_dir)
         write_github_outputs(report, json_path, md_path)
+        write_github_step_summary(report)
         return report
 
     # Stage 1: Full codebase CPG generation of the feature branch
@@ -156,6 +158,7 @@ def run_pipeline(settings: GraphNinjaSettings) -> AnalysisReport:
 
     json_path, md_path = write_report_artifacts(report, settings.resolved_work_dir)
     write_github_outputs(report, json_path, md_path)
+    write_github_step_summary(report)
 
     # Stage 5: Publish GitHub PR review
     if settings.dry_run:
@@ -172,8 +175,14 @@ def run_pipeline(settings: GraphNinjaSettings) -> AnalysisReport:
             pr_number=pr_number,
             api_url=settings.github_api_url,
         ) as reporter:
-            reporter.publish(report, diff)
-        console.print("  GitHub PR review posted.")
+            publish_result = reporter.publish(report, diff)
+        if publish_result.get("skipped"):
+            console.print(
+                f"  [yellow]Skipped PR comment ({publish_result.get('reason', 'insufficient permissions')}); "
+                f"saved local report to `{md_path}`.[/yellow]"
+            )
+        else:
+            console.print("  GitHub PR review posted.")
     else:
         console.print(
             "[yellow]Stage 5/5:[/yellow] GitHub PR context or token unavailable — "

@@ -104,6 +104,16 @@ def render_summary_markdown(report: AnalysisReport) -> str:
     return "\n".join(lines)
 
 
+def write_github_step_summary(report: AnalysisReport) -> None:
+    """Append the Markdown report to $GITHUB_STEP_SUMMARY when running in GitHub Actions."""
+    summary_file = os.environ.get("GITHUB_STEP_SUMMARY")
+    if not summary_file:
+        return
+    with Path(summary_file).open("a", encoding="utf-8") as fh:
+        fh.write(render_summary_markdown(report))
+        fh.write("\n")
+
+
 def resolve_pr_context_from_env(
     settings: GraphNinjaSettings,
 ) -> tuple[str, int | None, str]:
@@ -191,14 +201,78 @@ class GitHubPRReporter:
             "comments": inline_comments,
         }
 
+    def upsert_summary_comment(self, report: AnalysisReport) -> dict[str, Any]:
+        """Create or update a single GraphNinja issue comment identified by REPORT_MARKER."""
+        comments_url = f"/repos/{self._repository}/issues/{self._pr_number}/comments"
+        body = render_summary_markdown(report)
+
+        list_resp = self._client.get(comments_url, params={"per_page": 100})
+        if list_resp.status_code == 403:
+            return {
+                "skipped": True,
+                "status_code": 403,
+                "reason": "GitHub token lacks permission to comment on this PR (e.g. fork PR).",
+            }
+
+        existing_comment_id: int | None = None
+        if list_resp.status_code == 200:
+            items = list_resp.json()
+            if isinstance(items, list):
+                for item in items:
+                    if isinstance(item, dict) and REPORT_MARKER in str(
+                        item.get("body", "")
+                    ):
+                        raw_id = item.get("id")
+                        if isinstance(raw_id, int):
+                            existing_comment_id = raw_id
+                            break
+
+        if existing_comment_id is not None:
+            resp = self._client.patch(
+                f"/repos/{self._repository}/issues/comments/{existing_comment_id}",
+                json={"body": body},
+            )
+        else:
+            resp = self._client.post(comments_url, json={"body": body})
+
+        if resp.status_code == 403:
+            return {
+                "skipped": True,
+                "status_code": 403,
+                "reason": "GitHub token lacks permission to comment on this PR (e.g. fork PR).",
+            }
+
+        resp.raise_for_status()
+        return dict(resp.json())
+
     def publish(self, report: AnalysisReport, diff: PRDiffContext) -> dict[str, Any]:
-        """Post a PR review (with inline suggestions), falling back to an issue comment on 422."""
+        """Post a PR review (with inline suggestions), degrading cleanly on 422 or 403."""
         payload = self.build_review_payload(report, diff)
         review_url = f"/repos/{self._repository}/pulls/{self._pr_number}/reviews"
         resp = self._client.post(review_url, json=payload)
+
+        if resp.status_code == 403:
+            return {
+                "skipped": True,
+                "status_code": 403,
+                "reason": "GitHub token lacks permission to publish PR reviews (e.g. fork PR).",
+            }
+
         if resp.status_code == 422 and payload["comments"]:
             # Some line numbers may not map cleanly to GitHub's diff position; retry summary-only
             payload["comments"] = []
             resp = self._client.post(review_url, json=payload)
+
+        if resp.status_code == 422:
+            # e.g. REQUEST_CHANGES on own PR or unmappable review state; fall back to issue comment
+            return self.upsert_summary_comment(report)
+
+        if resp.status_code == 403:
+            return {
+                "skipped": True,
+                "status_code": 403,
+                "reason": "GitHub token lacks permission to publish PR reviews (e.g. fork PR).",
+            }
+
         resp.raise_for_status()
         return dict(resp.json())
