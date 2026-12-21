@@ -13,6 +13,10 @@ from google.genai import types
 from pydantic import BaseModel, Field
 from rich.console import Console
 
+from graphninja.config import GraphNinjaSettings
+from graphninja.llm.tools import JoernToolRegistry
+from graphninja.models import EngineeredContext, Finding, ToolCallTrace
+
 _console = Console()
 _RETRYABLE_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
 _RETRYABLE_MARKERS = ("503", "UNAVAILABLE", "429", "RESOURCE_EXHAUSTED", "DEADLINE_EXCEEDED")
@@ -40,10 +44,6 @@ def _is_retryable_llm_error(exc: Exception) -> bool:
         return True
     message = str(exc).upper()
     return any(marker in message for marker in _RETRYABLE_MARKERS)
-
-from graphninja.config import GraphNinjaSettings
-from graphninja.llm.tools import JoernToolRegistry
-from graphninja.models import EngineeredContext, Finding, ToolCallTrace
 
 SYSTEM_INSTRUCTION = """\
 You are GraphNinja, a defensive CI/CD pull-request code review assistant helping repository
@@ -175,7 +175,7 @@ class GeminiSecurityAgent:
                         contents=contents,
                         config=config,
                     )
-                except Exception as exc:  # noqa: BLE001
+                except Exception as exc:
                     if not _is_retryable_llm_error(exc):
                         raise
                     last_exc = exc

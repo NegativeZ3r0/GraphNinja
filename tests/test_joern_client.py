@@ -3,14 +3,22 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import httpx
 import pytest
 
-from graphninja.joern.client import JoernHTTPClient, JoernQueryError, extract_marked_json
-from pathlib import Path
-
-from graphninja.joern.queries import FILE_END_MARKER, FILE_START_MARKER, JSON_END_MARKER, JSON_START_MARKER
+from graphninja.joern.client import (
+    JoernHTTPClient,
+    JoernQueryError,
+    extract_marked_json,
+)
+from graphninja.joern.queries import (
+    FILE_END_MARKER,
+    FILE_START_MARKER,
+    JSON_END_MARKER,
+    JSON_START_MARKER,
+)
 
 
 def test_extract_marked_json_strips_ansi_codes() -> None:

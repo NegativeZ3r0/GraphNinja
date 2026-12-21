@@ -112,7 +112,7 @@ class JoernToolRegistry:
             return {"error": f"Unknown tool: {name}"}
         try:
             result = handler(**args)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             return {"error": f"Tool `{name}` failed: {exc}"}
 
         serialized = json.dumps(result, default=str)

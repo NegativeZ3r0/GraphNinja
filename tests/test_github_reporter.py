@@ -8,7 +8,13 @@ import httpx
 
 from graphninja.config import Severity
 from graphninja.github.reporter import GitHubPRReporter, render_finding_inline_comment
-from graphninja.models import AnalysisReport, ChangedFile, DiffHunk, Finding, PRDiffContext
+from graphninja.models import (
+    AnalysisReport,
+    ChangedFile,
+    DiffHunk,
+    Finding,
+    PRDiffContext,
+)
 
 
 def _sample_finding(line: int = 12) -> Finding:

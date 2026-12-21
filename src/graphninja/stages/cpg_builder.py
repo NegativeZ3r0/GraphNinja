@@ -29,7 +29,7 @@ _IGNORED_DIRS = frozenset(
 def count_cpp_files(repo_path: Path, extensions: tuple[str, ...]) -> int:
     """Count C/C++ source and header files in the checked-out feature branch."""
     total = 0
-    for root, dirs, files in os.walk(repo_path):
+    for _root, dirs, files in os.walk(repo_path):
         dirs[:] = [d for d in dirs if d not in _IGNORED_DIRS and not d.startswith(".")]
         for filename in files:
             if is_cpp_file(filename, extensions):

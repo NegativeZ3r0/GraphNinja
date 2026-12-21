@@ -3,7 +3,13 @@
 from __future__ import annotations
 
 from graphninja.context.engineer import build_llm_context, deduplicate_and_rank_slices
-from graphninja.models import ChangedFile, DiffHunk, PRDiffContext, TaintSlice, TaintStep
+from graphninja.models import (
+    ChangedFile,
+    DiffHunk,
+    PRDiffContext,
+    TaintSlice,
+    TaintStep,
+)
 
 
 def _make_slice(slice_id: str, line: int, risk: float, touches_diff: bool) -> TaintSlice:
