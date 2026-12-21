@@ -21,15 +21,29 @@ console = Console()
 
 @app.command()
 def analyze(
-    repo: Annotated[Path, typer.Option(help="Path to the C/C++ git repository.")] = Path("."),
+    repo: Annotated[
+        Path, typer.Option(help="Path to the C/C++ git repository.")
+    ] = Path("."),
     base_sha: Annotated[str, typer.Option(help="Base commit SHA or branch name.")] = "",
-    head_sha: Annotated[str, typer.Option(help="Feature branch commit SHA or ref.")] = "HEAD",
-    model: Annotated[str, typer.Option(help="Google Gemini model name.")] = "gemini-4-hydrogen",
-    max_turns: Annotated[int, typer.Option(help="Maximum Gemini tool-calling turns.")] = 12,
-    max_slices: Annotated[int, typer.Option(help="Maximum taint slices in LLM context.")] = 25,
+    head_sha: Annotated[
+        str, typer.Option(help="Feature branch commit SHA or ref.")
+    ] = "HEAD",
+    model: Annotated[
+        str, typer.Option(help="Google Gemini model name.")
+    ] = "gemini-4-hydrogen",
+    max_turns: Annotated[
+        int, typer.Option(help="Maximum Gemini tool-calling turns.")
+    ] = 12,
+    max_slices: Annotated[
+        int, typer.Option(help="Maximum taint slices in LLM context.")
+    ] = 25,
     java_opts: Annotated[str, typer.Option(help="JVM flags for Joern.")] = "-Xmx4g",
-    fail_on: Annotated[Severity, typer.Option(help="Minimum severity that exits non-zero.")] = Severity.HIGH,
-    dry_run: Annotated[bool, typer.Option(help="Skip GitHub API calls and write local reports only.")] = True,
+    fail_on: Annotated[
+        Severity, typer.Option(help="Minimum severity that exits non-zero.")
+    ] = Severity.HIGH,
+    dry_run: Annotated[
+        bool, typer.Option(help="Skip GitHub API calls and write local reports only.")
+    ] = True,
 ) -> None:
     """Run GraphNinja locally against a C/C++ repository diff."""
     settings = GraphNinjaSettings(
@@ -54,7 +68,9 @@ def analyze(
 
 @app.command()
 def action(
-    repo: Annotated[Path, typer.Option(help="Checked-out repository directory.")] = Path("."),
+    repo: Annotated[
+        Path, typer.Option(help="Checked-out repository directory.")
+    ] = Path("."),
 ) -> None:
     """Run GraphNinja inside a GitHub Action container using GRAPHNINJA_* env vars."""
     settings = GraphNinjaSettings(repo_path=repo)

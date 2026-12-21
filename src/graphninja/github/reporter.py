@@ -30,7 +30,11 @@ def render_finding_inline_comment(finding: Finding) -> str:
         f"### [{_SEVERITY_BADGE[finding.severity]}] {finding.title} (`{finding.cwe_id}`)",
         "",
         f"**Confidence:** `{finding.confidence}`"
-        + (f" | **Function:** `{finding.vulnerable_function}`" if finding.vulnerable_function else ""),
+        + (
+            f" | **Function:** `{finding.vulnerable_function}`"
+            if finding.vulnerable_function
+            else ""
+        ),
         "",
         finding.explanation,
     ]
@@ -50,7 +54,8 @@ def render_summary_markdown(report: AnalysisReport) -> str:
         REPORT_MARKER,
         "## GraphNinja Agentic SAST Report",
         "",
-        report.executive_summary or "Automated Joern CPG + Gemini security analysis complete.",
+        report.executive_summary
+        or "Automated Joern CPG + Gemini security analysis complete.",
         "",
         "| Metric | Value |",
         "| :--- | :--- |",
@@ -66,7 +71,9 @@ def render_summary_markdown(report: AnalysisReport) -> str:
     ]
 
     if not report.findings:
-        lines.append("No confirmed vulnerabilities were identified in this pull request.")
+        lines.append(
+            "No confirmed vulnerabilities were identified in this pull request."
+        )
         return "\n".join(lines)
 
     lines.extend(
@@ -85,7 +92,9 @@ def render_summary_markdown(report: AnalysisReport) -> str:
 
     lines.append("")
     for idx, finding in enumerate(report.findings, start=1):
-        lines.append(f"<details><summary>{idx}. [{_SEVERITY_BADGE[finding.severity]}] {finding.title}</summary>")
+        lines.append(
+            f"<details><summary>{idx}. [{_SEVERITY_BADGE[finding.severity]}] {finding.title}</summary>"
+        )
         lines.append("")
         lines.append(render_finding_inline_comment(finding))
         lines.append("")
@@ -95,7 +104,9 @@ def render_summary_markdown(report: AnalysisReport) -> str:
     return "\n".join(lines)
 
 
-def resolve_pr_context_from_env(settings: GraphNinjaSettings) -> tuple[str, int | None, str]:
+def resolve_pr_context_from_env(
+    settings: GraphNinjaSettings,
+) -> tuple[str, int | None, str]:
     """Resolve (owner/repo, pr_number, base_sha) from settings or GitHub Actions event payload."""
     repo = settings.github_repository or os.environ.get("GITHUB_REPOSITORY", "")
     pr_number = settings.pr_number

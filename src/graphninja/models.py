@@ -55,7 +55,11 @@ class PRDiffContext(BaseModel):
         normalized = file_path.replace("\\", "/").lstrip("./")
         for cf in self.changed_files:
             cf_norm = cf.path.replace("\\", "/").lstrip("./")
-            if cf_norm == normalized or cf_norm.endswith(f"/{normalized}") or normalized.endswith(f"/{cf_norm}"):
+            if (
+                cf_norm == normalized
+                or cf_norm.endswith(f"/{normalized}")
+                or normalized.endswith(f"/{cf_norm}")
+            ):
                 return cf.touches_line(line, margin=margin)
         return False
 
@@ -83,7 +87,9 @@ class TaintSlice(BaseModel):
     """A PR-relevant taint flow slice extracted from Joern in Stage 2."""
 
     slice_id: str
-    category: str = Field(description="Vulnerability family, e.g. Buffer Overflow, Command Injection")
+    category: str = Field(
+        description="Vulnerability family, e.g. Buffer Overflow, Command Injection"
+    )
     cwe_hint: str = Field(default="CWE-20")
     source_name: str
     sink_name: str

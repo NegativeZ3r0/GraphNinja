@@ -22,7 +22,13 @@ class _FakeJoernSession:
                 "types": [
                     {
                         "name": "PacketHeader",
-                        "members": [{"name": "payload", "type": "char[64]", "code": "char payload[64]"}],
+                        "members": [
+                            {
+                                "name": "payload",
+                                "type": "char[64]",
+                                "code": "char payload[64]",
+                            }
+                        ],
                     }
                 ]
             }
@@ -67,7 +73,7 @@ class _FakeModelsAPI:
                     "explanation": "Untrusted argv[1] flows into strcpy targeting char payload[64].",
                     "dataflow_summary": "main(argv[1]) -> parse_packet(raw_input) -> strcpy(out->payload)",
                     "remediation_notes": "Use bounded copy with null termination.",
-                    "suggested_patch": "    std::snprintf(out->payload, sizeof(out->payload), \"%s\", raw_input);",
+                    "suggested_patch": '    std::snprintf(out->payload, sizeof(out->payload), "%s", raw_input);',
                     "related_slice_ids": ["slice-1"],
                 }
             ],
@@ -82,8 +88,12 @@ class _FakeModelsAPI:
 def test_gemini_agent_executes_joern_tool_and_returns_finding(tmp_path: Path) -> None:
     registry = JoernToolRegistry(session=_FakeJoernSession(), repo_path=tmp_path)
     fake_client = SimpleNamespace(models=_FakeModelsAPI())
-    settings = GraphNinjaSettings(repo_path=tmp_path, gemini_api_key="test-key", max_agent_turns=5)
-    agent = GeminiSecurityAgent(settings=settings, tool_registry=registry, client=fake_client)
+    settings = GraphNinjaSettings(
+        repo_path=tmp_path, gemini_api_key="test-key", max_agent_turns=5
+    )
+    agent = GeminiSecurityAgent(
+        settings=settings, tool_registry=registry, client=fake_client
+    )
 
     ctx = EngineeredContext(pr_summary="test", prompt_text="Analyze this PR.")
     result = agent.analyze(ctx)
@@ -113,11 +123,15 @@ class _FlakyModelsAPI:
         return SimpleNamespace(
             function_calls=[],
             candidates=[],
-            text=json.dumps({"executive_summary": "Fallback succeeded.", "findings": []}),
+            text=json.dumps(
+                {"executive_summary": "Fallback succeeded.", "findings": []}
+            ),
         )
 
 
-def test_gemini_agent_retries_503_and_falls_back_to_secondary_model(tmp_path: Path) -> None:
+def test_gemini_agent_retries_503_and_falls_back_to_secondary_model(
+    tmp_path: Path,
+) -> None:
     registry = JoernToolRegistry(session=_FakeJoernSession(), repo_path=tmp_path)
     flaky = _FlakyModelsAPI()
     fake_client = SimpleNamespace(models=flaky)
@@ -130,11 +144,17 @@ def test_gemini_agent_retries_503_and_falls_back_to_secondary_model(tmp_path: Pa
         llm_retry_base_delay_s=0.1,
         llm_retry_max_delay_s=1.0,
     )
-    agent = GeminiSecurityAgent(settings=settings, tool_registry=registry, client=fake_client)
+    agent = GeminiSecurityAgent(
+        settings=settings, tool_registry=registry, client=fake_client
+    )
     result = agent.analyze(EngineeredContext(pr_summary="test", prompt_text="Check."))
 
     assert result.executive_summary == "Fallback succeeded."
-    assert flaky.models_tried == ["gemini-4-hydrogen", "gemini-4-hydrogen", "gemini-3.8-flash"]
+    assert flaky.models_tried == [
+        "gemini-4-hydrogen",
+        "gemini-4-hydrogen",
+        "gemini-3.8-flash",
+    ]
 
 
 class _ProseThenJsonModelsAPI:
@@ -162,7 +182,9 @@ def test_gemini_agent_repairs_non_json_final_response(tmp_path: Path) -> None:
     registry = JoernToolRegistry(session=_FakeJoernSession(), repo_path=tmp_path)
     fake_client = SimpleNamespace(models=_ProseThenJsonModelsAPI())
     settings = GraphNinjaSettings(repo_path=tmp_path, gemini_api_key="test-key")
-    agent = GeminiSecurityAgent(settings=settings, tool_registry=registry, client=fake_client)
+    agent = GeminiSecurityAgent(
+        settings=settings, tool_registry=registry, client=fake_client
+    )
 
     result = agent.analyze(EngineeredContext(pr_summary="test", prompt_text="Check."))
     assert result.turns_used == 2
@@ -186,9 +208,13 @@ def test_gemini_agent_handles_refusal_gracefully(tmp_path: Path) -> None:
     registry = JoernToolRegistry(session=_FakeJoernSession(), repo_path=tmp_path)
     fake_client = SimpleNamespace(models=_RefusalModelsAPI())
     settings = GraphNinjaSettings(repo_path=tmp_path, gemini_api_key="test-key")
-    agent = GeminiSecurityAgent(settings=settings, tool_registry=registry, client=fake_client)
+    agent = GeminiSecurityAgent(
+        settings=settings, tool_registry=registry, client=fake_client
+    )
 
-    result = agent.analyze(EngineeredContext(pr_summary="test", prompt_text="Review PR."))
+    result = agent.analyze(
+        EngineeredContext(pr_summary="test", prompt_text="Review PR.")
+    )
     assert result.turns_used == 1
     assert result.findings == []
     assert "skipped" in result.executive_summary.lower()

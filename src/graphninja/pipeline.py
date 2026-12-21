@@ -35,7 +35,9 @@ def write_report_artifacts(report: AnalysisReport, work_dir: Path) -> tuple[Path
     return json_path, md_path
 
 
-def write_github_outputs(report: AnalysisReport, json_path: Path, md_path: Path) -> None:
+def write_github_outputs(
+    report: AnalysisReport, json_path: Path, md_path: Path
+) -> None:
     """Export GitHub Action step outputs if $GITHUB_OUTPUT is set."""
     output_file = os.environ.get("GITHUB_OUTPUT")
     if not output_file:
@@ -62,7 +64,9 @@ def run_pipeline(settings: GraphNinjaSettings) -> AnalysisReport:
         extensions=settings.target_extensions,
     )
     if not diff.changed_files:
-        console.print("[yellow]No C/C++ files changed in this PR. Skipping analysis.[/yellow]")
+        console.print(
+            "[yellow]No C/C++ files changed in this PR. Skipping analysis.[/yellow]"
+        )
         report = AnalysisReport(
             base_sha=diff.base_sha,
             head_sha=diff.head_sha,
@@ -79,7 +83,9 @@ def run_pipeline(settings: GraphNinjaSettings) -> AnalysisReport:
         return report
 
     # Stage 1: Full codebase CPG generation of the feature branch
-    console.print("[bold]Stage 1/5:[/bold] Building full-codebase Joern CPG for feature branch...")
+    console.print(
+        "[bold]Stage 1/5:[/bold] Building full-codebase Joern CPG for feature branch..."
+    )
     cpg_result = build_feature_branch_cpg(settings)
     console.print(
         f"  Built `{cpg_result.cpg_path.name}` across {cpg_result.cpp_file_count} C/C++ files "
@@ -89,7 +95,9 @@ def run_pipeline(settings: GraphNinjaSettings) -> AnalysisReport:
     # Keep the compiled CPG hot in a persistent Joern server across Stage 2 and Stage 4
     with JoernSession(settings=settings, cpg_path=cpg_result.cpg_path) as joern_session:
         # Stage 2: Inter-procedural taint slicing around PR changes
-        console.print("[bold]Stage 2/5:[/bold] Running PR-scoped inter-procedural taint slicing...")
+        console.print(
+            "[bold]Stage 2/5:[/bold] Running PR-scoped inter-procedural taint slicing..."
+        )
         slices = extract_pr_taint_slices(
             session=joern_session,
             diff=diff,
@@ -99,7 +107,9 @@ def run_pipeline(settings: GraphNinjaSettings) -> AnalysisReport:
         console.print(f"  Extracted {len(slices)} candidate taint slice(s).")
 
         # Stage 3: Context engineering for Gemini
-        console.print("[bold]Stage 3/5:[/bold] Engineering ranked, token-budgeted LLM context...")
+        console.print(
+            "[bold]Stage 3/5:[/bold] Engineering ranked, token-budgeted LLM context..."
+        )
         engineered = build_llm_context(
             diff=diff,
             slices=slices,
@@ -111,7 +121,9 @@ def run_pipeline(settings: GraphNinjaSettings) -> AnalysisReport:
         console.print(
             f"[bold]Stage 4/5:[/bold] Running Gemini ({settings.gemini_model}) with Joern CPG tools..."
         )
-        registry = JoernToolRegistry(session=joern_session, repo_path=settings.repo_path)
+        registry = JoernToolRegistry(
+            session=joern_session, repo_path=settings.repo_path
+        )
         agent = GeminiSecurityAgent(settings=settings, tool_registry=registry)
         agent_result = agent.analyze(engineered)
         console.print(
@@ -139,9 +151,13 @@ def run_pipeline(settings: GraphNinjaSettings) -> AnalysisReport:
 
     # Stage 5: Publish GitHub PR review
     if settings.dry_run:
-        console.print(f"[bold]Stage 5/5:[/bold] Dry-run enabled — wrote `{md_path}` and `{json_path}`.")
+        console.print(
+            f"[bold]Stage 5/5:[/bold] Dry-run enabled — wrote `{md_path}` and `{json_path}`."
+        )
     elif settings.github_token and repository and pr_number is not None:
-        console.print(f"[bold]Stage 5/5:[/bold] Publishing review to `{repository}` PR #{pr_number}...")
+        console.print(
+            f"[bold]Stage 5/5:[/bold] Publishing review to `{repository}` PR #{pr_number}..."
+        )
         with GitHubPRReporter(
             token=settings.github_token,
             repository=repository,

@@ -15,7 +15,9 @@ class QueryExecutor(Protocol):
     def query_json(self, cpgql: str) -> dict[str, Any]: ...
 
 
-def _read_snippet(repo_path: Path, rel_path: str, center_line: int, radius: int = 12) -> str:
+def _read_snippet(
+    repo_path: Path, rel_path: str, center_line: int, radius: int = 12
+) -> str:
     """Read numbered source lines surrounding a sink for immediate LLM grounding."""
     if center_line <= 0:
         return ""
@@ -83,7 +85,9 @@ def extract_pr_taint_slices(
             )
 
         sink_step = steps[-1]
-        raw_sink = str(item.get("sink_name", "")).strip() or _infer_sink_name(sink_step.code)
+        raw_sink = str(item.get("sink_name", "")).strip() or _infer_sink_name(
+            sink_step.code
+        )
         sink_name = raw_sink.rsplit("::", 1)[-1]
         rule = SINK_LOOKUP.get(sink_name)
         category = rule.category if rule else "Tainted Dataflow to Dangerous Sink"

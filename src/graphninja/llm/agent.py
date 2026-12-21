@@ -19,7 +19,13 @@ from graphninja.models import EngineeredContext, Finding, ToolCallTrace
 
 _console = Console()
 _RETRYABLE_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
-_RETRYABLE_MARKERS = ("503", "UNAVAILABLE", "429", "RESOURCE_EXHAUSTED", "DEADLINE_EXCEEDED")
+_RETRYABLE_MARKERS = (
+    "503",
+    "UNAVAILABLE",
+    "429",
+    "RESOURCE_EXHAUSTED",
+    "DEADLINE_EXCEEDED",
+)
 _REFUSAL_MARKERS = (
     "i cannot fulfill",
     "i can't fulfill",
@@ -44,6 +50,7 @@ def _is_retryable_llm_error(exc: Exception) -> bool:
         return True
     message = str(exc).upper()
     return any(marker in message for marker in _RETRYABLE_MARKERS)
+
 
 SYSTEM_INSTRUCTION = """\
 You are GraphNinja, a defensive CI/CD pull-request code review assistant helping repository
@@ -226,7 +233,9 @@ class GeminiSecurityAgent:
                     system_instruction=SYSTEM_INSTRUCTION,
                     tools=[gemini_tool],
                     temperature=self._settings.llm_temperature,
-                    automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
+                    automatic_function_calling=types.AutomaticFunctionCallingConfig(
+                        disable=True
+                    ),
                 ),
             )
 
@@ -248,7 +257,9 @@ class GeminiSecurityAgent:
                 tool_name = str(fc.name)
                 tool_args = dict(fc.args or {})
                 t0 = time.monotonic()
-                _console.print(f"    [cyan]-> {tool_name}[/cyan]({json.dumps(tool_args, default=str)[:120]})")
+                _console.print(
+                    f"    [cyan]-> {tool_name}[/cyan]({json.dumps(tool_args, default=str)[:120]})"
+                )
                 result = self._registry.dispatch(tool_name, tool_args)
                 ok = "error" not in result
                 status_label = "ok" if ok else "error"
@@ -328,7 +339,11 @@ class GeminiSecurityAgent:
                 f"  [yellow]Model returned non-JSON output ({parse_exc}); "
                 "requesting JSON repair pass...[/yellow]"
             )
-            history.append(types.Content(role="model", parts=[types.Part.from_text(text=final_text)]))
+            history.append(
+                types.Content(
+                    role="model", parts=[types.Part.from_text(text=final_text)]
+                )
+            )
             history.append(
                 types.Content(
                     role="user",

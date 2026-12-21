@@ -13,7 +13,9 @@ _DIFF_HEADER_RE = re.compile(r"^diff --git a/(.+?) b/(.+?)$")
 _HUNK_HEADER_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$")
 
 
-def is_cpp_file(path: str, extensions: tuple[str, ...] = DEFAULT_CPP_EXTENSIONS) -> bool:
+def is_cpp_file(
+    path: str, extensions: tuple[str, ...] = DEFAULT_CPP_EXTENSIONS
+) -> bool:
     """Return True if path has a C/C++ source or header extension."""
     suffix = Path(path).suffix.lower()
     return suffix in extensions
@@ -58,9 +60,13 @@ def parse_unified_diff(
         hunk_match = _HUNK_HEADER_RE.match(raw_line)
         if hunk_match:
             old_start = int(hunk_match.group(1))
-            old_count = int(hunk_match.group(2)) if hunk_match.group(2) is not None else 1
+            old_count = (
+                int(hunk_match.group(2)) if hunk_match.group(2) is not None else 1
+            )
             new_start = int(hunk_match.group(3))
-            new_count = int(hunk_match.group(4)) if hunk_match.group(4) is not None else 1
+            new_count = (
+                int(hunk_match.group(4)) if hunk_match.group(4) is not None else 1
+            )
             current_hunk = DiffHunk(
                 old_start=old_start,
                 old_count=old_count,
@@ -86,7 +92,9 @@ def parse_unified_diff(
     if current_file is not None and is_cpp_file(current_file.path, extensions):
         changed_files.append(current_file)
 
-    return PRDiffContext(base_sha=base_sha, head_sha=head_sha, changed_files=changed_files)
+    return PRDiffContext(
+        base_sha=base_sha, head_sha=head_sha, changed_files=changed_files
+    )
 
 
 def compute_git_diff(
@@ -97,7 +105,14 @@ def compute_git_diff(
 ) -> PRDiffContext:
     """Run `git diff` between base_sha and head_sha and parse changed C/C++ files."""
     resolved_base = base_sha.strip() or _infer_default_base(repo_path, head_sha)
-    cmd = ["git", "-C", str(repo_path), "diff", "--unified=3", f"{resolved_base}...{head_sha}"]
+    cmd = [
+        "git",
+        "-C",
+        str(repo_path),
+        "diff",
+        "--unified=3",
+        f"{resolved_base}...{head_sha}",
+    ]
     proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
     if proc.returncode != 0:
         # Fallback to two-dot diff when merge-base is unavailable (shallow clone)
@@ -121,7 +136,13 @@ def compute_git_diff(
 
 def _infer_default_base(repo_path: Path, head_sha: str) -> str:
     """Infer a sensible base commit when no explicit base SHA was supplied."""
-    for candidate in ("origin/main", "origin/master", "main", "master", f"{head_sha}~1"):
+    for candidate in (
+        "origin/main",
+        "origin/master",
+        "main",
+        "master",
+        f"{head_sha}~1",
+    ):
         check = subprocess.run(
             ["git", "-C", str(repo_path), "rev-parse", "--verify", candidate],
             capture_output=True,

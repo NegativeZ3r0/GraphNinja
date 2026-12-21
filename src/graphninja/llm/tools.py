@@ -149,7 +149,9 @@ class JoernToolRegistry:
         lines = target.read_text(encoding="utf-8", errors="replace").splitlines()
         start = max(1, int(start_line))
         end = min(len(lines), max(start, int(end_line)), start + 99)
-        numbered = "\n".join(f"{idx:>4}: {lines[idx - 1]}" for idx in range(start, end + 1))
+        numbered = "\n".join(
+            f"{idx:>4}: {lines[idx - 1]}" for idx in range(start, end + 1)
+        )
         return {
             "path": target.relative_to(self._repo_path).as_posix(),
             "start_line": start,

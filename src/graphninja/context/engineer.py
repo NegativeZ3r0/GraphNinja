@@ -24,14 +24,21 @@ def extract_removed_guard_alerts(diff: PRDiffContext) -> list[str]:
                 code = line[1:].strip()
                 if not code or code.startswith(("//", "/*", "*")):
                     continue
-                if ("if" in code or "return" in code or "assert" in code or "sizeof" in code) and _GUARD_REMOVAL_RE.search(code):
+                if (
+                    "if" in code
+                    or "return" in code
+                    or "assert" in code
+                    or "sizeof" in code
+                ) and _GUARD_REMOVAL_RE.search(code):
                     alerts.append(
                         f"- `{cf.path}` (around line {hunk.new_start}): removed check `{code[:140]}`"
                     )
     return alerts
 
 
-_LIFECYCLE_ADD_RE = re.compile(r"\b(delete\s*\[?\]?\s+[A-Za-z_]|free\s*\(|realloc\s*\()")
+_LIFECYCLE_ADD_RE = re.compile(
+    r"\b(delete\s*\[?\]?\s+[A-Za-z_]|free\s*\(|realloc\s*\()"
+)
 _LIFECYCLE_DEL_RE = re.compile(r"\.(clear|erase|reset)\s*\(")
 
 
@@ -43,14 +50,22 @@ def extract_memory_lifecycle_alerts(diff: PRDiffContext) -> list[str]:
             for line in hunk.patch_lines:
                 if line.startswith("+") and not line.startswith("+++"):
                     code = line[1:].strip()
-                    if code and not code.startswith(("//", "/*", "*")) and _LIFECYCLE_ADD_RE.search(code):
+                    if (
+                        code
+                        and not code.startswith(("//", "/*", "*"))
+                        and _LIFECYCLE_ADD_RE.search(code)
+                    ):
                         alerts.append(
                             f"- `{cf.path}` (around line {hunk.new_start}): added deallocation `{code[:140]}` "
                             "— verify all containers/maps/pools erase or update this pointer on every branch (CWE-416/CWE-415)"
                         )
                 elif line.startswith("-") and not line.startswith("---"):
                     code = line[1:].strip()
-                    if code and not code.startswith(("//", "/*", "*")) and _LIFECYCLE_DEL_RE.search(code):
+                    if (
+                        code
+                        and not code.startswith(("//", "/*", "*"))
+                        and _LIFECYCLE_DEL_RE.search(code)
+                    ):
                         alerts.append(
                             f"- `{cf.path}` (around line {hunk.new_start}): removed container cleanup `{code[:140]}` "
                             "— verify no stale/dangling raw pointers remain"
@@ -90,7 +105,9 @@ def _format_diff_section(diff: PRDiffContext, char_budget: int) -> str:
     for cf in diff.changed_files:
         header = f"\n### `{cf.path}` ({cf.status})"
         if used + len(header) > char_budget:
-            parts.append("\n... (remaining diff hunks truncated; use `read_file` to inspect)")
+            parts.append(
+                "\n... (remaining diff hunks truncated; use `read_file` to inspect)"
+            )
             break
         parts.append(header)
         used += len(header)

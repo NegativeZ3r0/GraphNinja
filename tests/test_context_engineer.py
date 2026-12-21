@@ -12,7 +12,9 @@ from graphninja.models import (
 )
 
 
-def _make_slice(slice_id: str, line: int, risk: float, touches_diff: bool) -> TaintSlice:
+def _make_slice(
+    slice_id: str, line: int, risk: float, touches_diff: bool
+) -> TaintSlice:
     return TaintSlice(
         slice_id=slice_id,
         category="Buffer Overflow",
@@ -25,8 +27,18 @@ def _make_slice(slice_id: str, line: int, risk: float, touches_diff: bool) -> Ta
         touches_pr_diff=touches_diff,
         risk_score=risk,
         steps=[
-            TaintStep(file="src/main.cpp", line=13, method="main", code="parse_packet(argv[1], &header)"),
-            TaintStep(file="src/parser.cpp", line=line, method="parse_packet", code="strcpy(out->payload, raw_input)"),
+            TaintStep(
+                file="src/main.cpp",
+                line=13,
+                method="main",
+                code="parse_packet(argv[1], &header)",
+            ),
+            TaintStep(
+                file="src/parser.cpp",
+                line=line,
+                method="parse_packet",
+                code="strcpy(out->payload, raw_input)",
+            ),
         ],
     )
 
@@ -49,11 +61,21 @@ def test_build_llm_context_includes_diff_and_slices() -> None:
         changed_files=[
             ChangedFile(
                 path="src/parser.cpp",
-                hunks=[DiffHunk(old_start=10, old_count=2, new_start=10, new_count=4, patch_lines=["+strcpy(a, b);"])],
+                hunks=[
+                    DiffHunk(
+                        old_start=10,
+                        old_count=2,
+                        new_start=10,
+                        new_count=4,
+                        patch_lines=["+strcpy(a, b);"],
+                    )
+                ],
             )
         ],
     )
-    ctx = build_llm_context(diff, [_make_slice("s1", line=12, risk=0.95, touches_diff=True)])
+    ctx = build_llm_context(
+        diff, [_make_slice("s1", line=12, risk=0.95, touches_diff=True)]
+    )
     assert "src/parser.cpp" in ctx.prompt_text
     assert "CWE-120" in ctx.prompt_text
     assert len(ctx.selected_slices) == 1

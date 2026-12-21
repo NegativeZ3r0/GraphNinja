@@ -46,7 +46,7 @@ def test_http_client_execute_json_with_mock_transport() -> None:
             200,
             json={
                 "success": True,
-                "stdout": f"{JSON_START_MARKER}\n{{\"matches\": 1}}\n{JSON_END_MARKER}",
+                "stdout": f'{JSON_START_MARKER}\n{{"matches": 1}}\n{JSON_END_MARKER}',
                 "stderr": "",
             },
         )
@@ -59,10 +59,14 @@ def test_http_client_execute_json_with_mock_transport() -> None:
 def test_http_client_sends_basic_auth_header() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.headers.get("authorization", "").startswith("Basic ")
-        return httpx.Response(200, json={"success": True, "stdout": "val res0: Int = 2", "stderr": ""})
+        return httpx.Response(
+            200, json={"success": True, "stdout": "val res0: Int = 2", "stderr": ""}
+        )
 
     transport = httpx.MockTransport(handler)
-    with JoernHTTPClient(auth=("graphninja", "secret-token"), transport=transport) as client:
+    with JoernHTTPClient(
+        auth=("graphninja", "secret-token"), transport=transport
+    ) as client:
         assert client.ping() is True
 
 
