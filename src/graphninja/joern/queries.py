@@ -130,7 +130,9 @@ WELL_KNOWN_CPP_SINKS: Final[tuple[SinkRule, ...]] = (
     SinkRule("PQexec", "SQL Injection", "CWE-89", 0.92),
 )
 
-SINK_LOOKUP: Final[dict[str, SinkRule]] = {rule.name: rule for rule in WELL_KNOWN_CPP_SINKS}
+SINK_LOOKUP: Final[dict[str, SinkRule]] = {
+    rule.name: rule for rule in WELL_KNOWN_CPP_SINKS
+}
 
 
 def escape_scala_string(value: str) -> str:
@@ -151,9 +153,9 @@ def _wrap_json_print(scala_body: str) -> str:
     return (
         "(() => {\n"
         f"{indented}\n"
-        '  val __json = ujson.write(__result)\n'
+        "  val __json = ujson.write(__result)\n"
         '  val __tmp = java.nio.file.Files.createTempFile("graphninja_", ".json")\n'
-        '  java.nio.file.Files.writeString(__tmp, __json, java.nio.charset.StandardCharsets.UTF_8)\n'
+        "  java.nio.file.Files.writeString(__tmp, __json, java.nio.charset.StandardCharsets.UTF_8)\n"
         f'  "{FILE_START_MARKER}" + __tmp.toAbsolutePath.toString + "{FILE_END_MARKER}"\n'
         "})()"
     )
@@ -173,9 +175,15 @@ def build_pr_taint_slice_query(
     sinks: tuple[SinkRule, ...] = WELL_KNOWN_CPP_SINKS,
 ) -> str:
     """Build CPGQL query for Stage 2 inter-procedural taint slicing anchored to PR files."""
-    source_regex = escape_scala_string("^(?:.*::)?(" + "|".join(re.escape(s) for s in sources) + ")$")
-    param_regex = escape_scala_string("(?i).*(" + "|".join(re.escape(p) for p in source_params) + ").*")
-    sink_regex = escape_scala_string("^(?:.*::)?(" + "|".join(re.escape(rule.name) for rule in sinks) + ")$")
+    source_regex = escape_scala_string(
+        "^(?:.*::)?(" + "|".join(re.escape(s) for s in sources) + ")$"
+    )
+    param_regex = escape_scala_string(
+        "(?i).*(" + "|".join(re.escape(p) for p in source_params) + ").*"
+    )
+    sink_regex = escape_scala_string(
+        "^(?:.*::)?(" + "|".join(re.escape(rule.name) for rule in sinks) + ")$"
+    )
     files_scala = ", ".join(f'"{escape_scala_string(f)}"' for f in changed_files)
 
     body = f"""
@@ -256,7 +264,9 @@ val __result = ujson.Obj(
     return _wrap_json_print(body)
 
 
-def build_call_graph_query(method_name: str, direction: str = "both", depth: int = 2) -> str:
+def build_call_graph_query(
+    method_name: str, direction: str = "both", depth: int = 2
+) -> str:
     """Query callers and/or callees of a C/C++ method in the full codebase CPG."""
     safe_name = escape_scala_string(method_name)
     clamped_depth = max(1, min(depth, 4))

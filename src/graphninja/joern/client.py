@@ -41,7 +41,9 @@ def extract_marked_json(stdout: str) -> dict[str, Any]:
         try:
             raw_json = tmp_path.read_text(encoding="utf-8")
         except OSError as exc:
-            raise JoernQueryError(f"Failed to read Joern output file `{raw_path}`: {exc}") from exc
+            raise JoernQueryError(
+                f"Failed to read Joern output file `{raw_path}`: {exc}"
+            ) from exc
         finally:
             tmp_path.unlink(missing_ok=True)
     else:
@@ -58,7 +60,9 @@ def extract_marked_json(stdout: str) -> dict[str, Any]:
     except json.JSONDecodeError as exc:
         raise JoernQueryError(f"Failed to parse Joern JSON output: {exc}") from exc
     if not isinstance(parsed, dict):
-        raise JoernQueryError(f"Expected JSON object from Joern query, got {type(parsed).__name__}")
+        raise JoernQueryError(
+            f"Expected JSON object from Joern query, got {type(parsed).__name__}"
+        )
     return parsed
 
 
@@ -94,12 +98,14 @@ class JoernHTTPClient:
     def ping(self) -> bool:
         """Return True if the Joern server accepts a trivial Scala expression."""
         try:
-            resp = self._client.post("/query-sync", json={"query": "1 + 1"}, timeout=15.0)
+            resp = self._client.post(
+                "/query-sync", json={"query": "1 + 1"}, timeout=15.0
+            )
             if resp.status_code != 200:
                 return False
             data = resp.json()
             return str(data.get("success", "")).lower() == "true"
-        except (httpx.HTTPError, ValueError):
+        except httpx.HTTPError, ValueError:
             return False
 
     def execute_raw(self, query: str) -> str:
@@ -108,7 +114,9 @@ class JoernHTTPClient:
             resp = self._client.post("/query-sync", json={"query": query})
             resp.raise_for_status()
         except httpx.HTTPError as exc:
-            raise JoernQueryError(f"HTTP error communicating with Joern server: {exc}") from exc
+            raise JoernQueryError(
+                f"HTTP error communicating with Joern server: {exc}"
+            ) from exc
 
         payload = resp.json()
         if str(payload.get("success", "")).lower() != "true":

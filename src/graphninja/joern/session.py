@@ -48,7 +48,9 @@ class JoernSession:
     @property
     def client(self) -> JoernHTTPClient:
         if self._client is None:
-            raise RuntimeError("JoernSession has not been started. Use `with JoernSession(...)`.")
+            raise RuntimeError(
+                "JoernSession has not been started. Use `with JoernSession(...)`."
+            )
         return self._client
 
     def _tail_log(self, max_chars: int = 1500) -> str:
@@ -63,7 +65,9 @@ class JoernSession:
         env = os.environ.copy()
         env["JAVA_OPTS"] = self._settings.joern_java_opts
 
-        port = self._settings.joern_server_port or _pick_free_port(self._settings.joern_server_host)
+        port = self._settings.joern_server_port or _pick_free_port(
+            self._settings.joern_server_host
+        )
         auth_user = "graphninja"
         auth_pass = secrets.token_urlsafe(24)
         cmd = [
@@ -106,7 +110,10 @@ class JoernSession:
                 log_tail = self._tail_log()
                 self.stop()
                 raise JoernQueryError(f"Joern server exited early:\n{log_tail}")
-            if _is_port_open(self._settings.joern_server_host, port) and self._client.ping():
+            if (
+                _is_port_open(self._settings.joern_server_host, port)
+                and self._client.ping()
+            ):
                 break
             time.sleep(1.0)
         else:
