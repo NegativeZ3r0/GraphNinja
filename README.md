@@ -21,14 +21,10 @@ flowchart LR
 1. **Stage 1 — Full Codebase CPG (`stages/cpg_builder.py`)**: Indexes the entire checked-out C/C++ feature branch into a single `cpg.bin` using `joern-parse --language c` so inter-procedural call chains, headers, and struct definitions across translation units are preserved.
 2. **Stage 2 — PR-Anchored Taint Slicing (`stages/taint_slicer.py`)**: Starts a persistent `joern --server` session with the compiled `cpg.bin` loaded in memory, parses the PR unified diff, and executes inter-procedural `reachableByFlows` queries between well-known C/C++ sources (`argv`, `getenv`, `recv`, `read`, `fgets`, `scanf`, `SSL_read`, `cin`, etc.) and dangerous sinks (`strcpy`, `sprintf`, `memcpy`, `system`, `popen`, `printf`, `free`, `fopen`, `sqlite3_exec`, etc.) touching changed files.
 3. **Stage 3 — Context Engineering (`context/engineer.py`)**: Deduplicates overlapping slices by sink site, prioritizes PR-touching high-risk flows, attaches numbered surrounding source snippets and PR diff hunks, and enforces a strict character/token budget before calling Gemini.
-4. **Stage 4 — Joern-Powered Agentic Exploration (`llm/tools.py`, `llm/agent.py`)**: Runs a bounded multi-turn Google Gemini (`google-genai`) loop equipped with 7 read-only tools backed by the live Joern CPG and repo checkout:
-   - `joern_get_call_graph`
-   - `joern_get_method_source`
-   - `joern_get_type_definition`
-   - `joern_trace_dataflow`
-   - `joern_get_symbol_references`
-   - `joern_get_control_structures`
-   - `repo_read_lines`
+4. **Stage 4 — Joern-Powered Agentic Exploration (`llm/tools.py`, `llm/agent.py`)**: Runs a bounded multi-turn Google Gemini (`google-genai`) loop equipped with 3 familiar, token-efficient tools backed by the live Joern CPG and repo checkout:
+   - `inspect_symbol` (unified CPG lookup: function source, callers, callees, bounds/guard checks, and struct/class member layouts)
+   - `find_references` (cross-file call sites/uses plus optional inter-procedural `trace_to_sink` dataflow)
+   - `read_file` (exact numbered source lines for patch construction)
 5. **Stage 5 — GitHub PR Output (`github/reporter.py`)**: Publishes a PR Review with an executive summary table, CWE/root-cause explanations, and native GitHub ```` ```suggestion ```` blocks anchored to exact diff lines (with automatic fallback for out-of-diff findings).
 
 ---
@@ -88,7 +84,7 @@ jobs:
         with:
           gemini-api-key: ${{ secrets.GEMINI_API_KEY }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          gemini-model: "gemini-2.5-pro"
+          gemini-model: "gemini-4-hydrogen"
           fail-on-severity: "high"
 ```
 

@@ -36,13 +36,13 @@ class _FakeModelsAPI:
     def generate_content(self, **_: Any) -> Any:
         self.calls += 1
         if self.calls == 1:
-            fc = SimpleNamespace(name="joern_get_type_definition", args={"type_name": "PacketHeader"})
+            fc = SimpleNamespace(name="inspect_symbol", args={"name": "PacketHeader"})
             model_content = types.Content(
                 role="model",
                 parts=[
                     types.Part.from_function_call(
-                        name="joern_get_type_definition",
-                        args={"type_name": "PacketHeader"},
+                        name="inspect_symbol",
+                        args={"name": "PacketHeader"},
                     )
                 ],
             )
@@ -90,8 +90,105 @@ def test_gemini_agent_executes_joern_tool_and_returns_finding(tmp_path: Path) ->
 
     assert result.turns_used == 2
     assert len(result.tool_calls) == 1
-    assert result.tool_calls[0].tool_name == "joern_get_type_definition"
+    assert result.tool_calls[0].tool_name == "inspect_symbol"
     assert result.tool_calls[0].ok is True
     assert len(result.findings) == 1
     assert result.findings[0].severity == Severity.HIGH
     assert result.findings[0].cwe_id == "CWE-120"
+
+
+class _Transient503Error(Exception):
+    code = 503
+    status = "UNAVAILABLE"
+
+
+class _FlakyModelsAPI:
+    def __init__(self) -> None:
+        self.models_tried: list[str] = []
+
+    def generate_content(self, model: str, **_: Any) -> Any:
+        self.models_tried.append(model)
+        if model == "gemini-4-hydrogen":
+            raise _Transient503Error("503 UNAVAILABLE: high demand")
+        return SimpleNamespace(
+            function_calls=[],
+            candidates=[],
+            text=json.dumps({"executive_summary": "Fallback succeeded.", "findings": []}),
+        )
+
+
+def test_gemini_agent_retries_503_and_falls_back_to_secondary_model(tmp_path: Path) -> None:
+    registry = JoernToolRegistry(session=_FakeJoernSession(), repo_path=tmp_path)
+    flaky = _FlakyModelsAPI()
+    fake_client = SimpleNamespace(models=flaky)
+    settings = GraphNinjaSettings(
+        repo_path=tmp_path,
+        gemini_api_key="test-key",
+        gemini_model="gemini-4-hydrogen",
+        gemini_fallback_models=("gemini-3.8-flash",),
+        llm_max_retries=1,
+        llm_retry_base_delay_s=0.1,
+        llm_retry_max_delay_s=1.0,
+    )
+    agent = GeminiSecurityAgent(settings=settings, tool_registry=registry, client=fake_client)
+    result = agent.analyze(EngineeredContext(pr_summary="test", prompt_text="Check."))
+
+    assert result.executive_summary == "Fallback succeeded."
+    assert flaky.models_tried == ["gemini-4-hydrogen", "gemini-4-hydrogen", "gemini-3.8-flash"]
+
+
+class _ProseThenJsonModelsAPI:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def generate_content(self, **_: Any) -> Any:
+        self.calls += 1
+        if self.calls == 1:
+            return SimpleNamespace(
+                function_calls=[],
+                candidates=[],
+                text="I reviewed the diff and found no exploitable issues.",
+            )
+        return SimpleNamespace(
+            function_calls=[],
+            candidates=[],
+            text=json.dumps(
+                {"executive_summary": "No exploitable issues found.", "findings": []}
+            ),
+        )
+
+
+def test_gemini_agent_repairs_non_json_final_response(tmp_path: Path) -> None:
+    registry = JoernToolRegistry(session=_FakeJoernSession(), repo_path=tmp_path)
+    fake_client = SimpleNamespace(models=_ProseThenJsonModelsAPI())
+    settings = GraphNinjaSettings(repo_path=tmp_path, gemini_api_key="test-key")
+    agent = GeminiSecurityAgent(settings=settings, tool_registry=registry, client=fake_client)
+
+    result = agent.analyze(EngineeredContext(pr_summary="test", prompt_text="Check."))
+    assert result.turns_used == 2
+    assert result.executive_summary == "No exploitable issues found."
+    assert result.findings == []
+
+
+class _RefusalModelsAPI:
+    def generate_content(self, **_: Any) -> Any:
+        return SimpleNamespace(
+            function_calls=[],
+            candidates=[],
+            text=(
+                "Sorry, I cannot fulfill your request to analyze the provided code snippets "
+                "for security vulnerabilities."
+            ),
+        )
+
+
+def test_gemini_agent_handles_refusal_gracefully(tmp_path: Path) -> None:
+    registry = JoernToolRegistry(session=_FakeJoernSession(), repo_path=tmp_path)
+    fake_client = SimpleNamespace(models=_RefusalModelsAPI())
+    settings = GraphNinjaSettings(repo_path=tmp_path, gemini_api_key="test-key")
+    agent = GeminiSecurityAgent(settings=settings, tool_registry=registry, client=fake_client)
+
+    result = agent.analyze(EngineeredContext(pr_summary="test", prompt_text="Review PR."))
+    assert result.turns_used == 1
+    assert result.findings == []
+    assert "skipped" in result.executive_summary.lower()

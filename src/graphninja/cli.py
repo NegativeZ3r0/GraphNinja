@@ -24,7 +24,7 @@ def analyze(
     repo: Annotated[Path, typer.Option(help="Path to the C/C++ git repository.")] = Path("."),
     base_sha: Annotated[str, typer.Option(help="Base commit SHA or branch name.")] = "",
     head_sha: Annotated[str, typer.Option(help="Feature branch commit SHA or ref.")] = "HEAD",
-    model: Annotated[str, typer.Option(help="Google Gemini model name.")] = "gemini-2.5-pro",
+    model: Annotated[str, typer.Option(help="Google Gemini model name.")] = "gemini-4-hydrogen",
     max_turns: Annotated[int, typer.Option(help="Maximum Gemini tool-calling turns.")] = 12,
     max_slices: Annotated[int, typer.Option(help="Maximum taint slices in LLM context.")] = 25,
     java_opts: Annotated[str, typer.Option(help="JVM flags for Joern.")] = "-Xmx4g",

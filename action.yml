@@ -14,9 +14,9 @@ inputs:
     description: "GitHub token with pull-requests:write and contents:read permissions"
     required: true
   gemini-model:
-    description: "Gemini model identifier (e.g., gemini-2.5-pro or gemini-2.5-flash)"
+    description: "Gemini model identifier (e.g., gemini-4-hydrogen)"
     required: false
-    default: "gemini-2.5-pro"
+    default: "gemini-4-hydrogen"
   base-sha:
     description: "Base commit SHA or ref for diff comparison (defaults to PR base SHA)"
     required: false

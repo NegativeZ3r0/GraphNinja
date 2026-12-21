@@ -51,11 +51,12 @@ class PRDiffContext(BaseModel):
     def file_paths(self) -> list[str]:
         return [f.path for f in self.changed_files if f.status != "deleted"]
 
-    def is_line_in_diff(self, file_path: str, line: int) -> bool:
-        normalized = file_path.lstrip("./")
+    def is_line_in_diff(self, file_path: str, line: int, margin: int = 0) -> bool:
+        normalized = file_path.replace("\\", "/").lstrip("./")
         for cf in self.changed_files:
-            if cf.path.lstrip("./") == normalized:
-                return cf.touches_line(line, margin=0)
+            cf_norm = cf.path.replace("\\", "/").lstrip("./")
+            if cf_norm == normalized or cf_norm.endswith(f"/{normalized}") or normalized.endswith(f"/{cf_norm}"):
+                return cf.touches_line(line, margin=margin)
         return False
 
 

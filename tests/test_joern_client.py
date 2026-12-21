@@ -8,7 +8,9 @@ import httpx
 import pytest
 
 from graphninja.joern.client import JoernHTTPClient, JoernQueryError, extract_marked_json
-from graphninja.joern.queries import JSON_END_MARKER, JSON_START_MARKER
+from pathlib import Path
+
+from graphninja.joern.queries import FILE_END_MARKER, FILE_START_MARKER, JSON_END_MARKER, JSON_START_MARKER
 
 
 def test_extract_marked_json_strips_ansi_codes() -> None:
@@ -44,3 +46,22 @@ def test_http_client_execute_json_with_mock_transport() -> None:
     transport = httpx.MockTransport(handler)
     with JoernHTTPClient(transport=transport) as client:
         assert client.execute_json("println(1)") == {"matches": 1}
+
+
+def test_http_client_sends_basic_auth_header() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.headers.get("authorization", "").startswith("Basic ")
+        return httpx.Response(200, json={"success": True, "stdout": "val res0: Int = 2", "stderr": ""})
+
+    transport = httpx.MockTransport(handler)
+    with JoernHTTPClient(auth=("graphninja", "secret-token"), transport=transport) as client:
+        assert client.ping() is True
+
+
+def test_extract_marked_json_reads_and_cleans_temp_file(tmp_path: Path) -> None:
+    payload_file = tmp_path / "joern_out.json"
+    payload_file.write_text('{"slices": [{"slice_id": "slice-9"}]}', encoding="utf-8")
+    stdout = f'val res1: String = "{FILE_START_MARKER}{payload_file}{FILE_END_MARKER}"'
+    parsed = extract_marked_json(stdout)
+    assert parsed == {"slices": [{"slice_id": "slice-9"}]}
+    assert not payload_file.exists()

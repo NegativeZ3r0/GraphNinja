@@ -32,7 +32,7 @@ jobs:
         with:
           gemini-api-key: ${{ secrets.GEMINI_API_KEY }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          gemini-model: "gemini-2.5-pro"
+          gemini-model: "gemini-4-hydrogen"
           joern-java-opts: "-Xmx4g"
           max-agent-turns: "12"
           max-slices: "25"

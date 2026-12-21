@@ -63,7 +63,7 @@ class GraphNinjaSettings(BaseSettings):
     joern_bin: str = Field(default="joern")
     joern_java_opts: str = Field(default="-Xmx4g")
     joern_server_host: str = Field(default="127.0.0.1")
-    joern_server_port: int = Field(default=8080, ge=1024, le=65535)
+    joern_server_port: int = Field(default=0, ge=0, le=65535)
     joern_startup_timeout_s: int = Field(default=120, ge=10, le=600)
     joern_query_timeout_s: int = Field(default=90, ge=5, le=600)
 
@@ -74,9 +74,17 @@ class GraphNinjaSettings(BaseSettings):
 
     # Google Gemini API settings
     gemini_api_key: str = Field(default="")
-    gemini_model: str = Field(default="gemini-2.5-pro")
+    gemini_model: str = Field(default="gemini-4-hydrogen")
+    gemini_fallback_models: tuple[str, ...] = Field(
+        default=("gemini-3.8-flash",),
+        description="Fallback Gemini models tried if the primary model hits repeated 503/429 errors.",
+    )
     max_agent_turns: int = Field(default=12, ge=1, le=40)
     llm_temperature: float = Field(default=0.1, ge=0.0, le=1.0)
+    llm_max_retries: int = Field(default=4, ge=0, le=12)
+    llm_retry_base_delay_s: float = Field(default=2.0, ge=0.1, le=30.0)
+    llm_retry_max_delay_s: float = Field(default=30.0, ge=1.0, le=120.0)
+    llm_request_timeout_s: int = Field(default=60, ge=5, le=300)
 
     # GitHub reporting settings
     github_token: str = Field(default="")

@@ -8,7 +8,7 @@ git config --global --add safe.directory "$REPO_DIR" || true
 # Map GitHub Action INPUT_* environment variables into GRAPHNINJA_* settings
 export GRAPHNINJA_GEMINI_API_KEY="${INPUT_GEMINI_API_KEY:-${GEMINI_API_KEY:-}}"
 export GRAPHNINJA_GITHUB_TOKEN="${INPUT_GITHUB_TOKEN:-${GITHUB_TOKEN:-}}"
-export GRAPHNINJA_GEMINI_MODEL="${INPUT_GEMINI_MODEL:-gemini-2.5-pro}"
+export GRAPHNINJA_GEMINI_MODEL="${INPUT_GEMINI_MODEL:-gemini-4-hydrogen}"
 export GRAPHNINJA_BASE_SHA="${INPUT_BASE_SHA:-}"
 export GRAPHNINJA_HEAD_SHA="${INPUT_HEAD_SHA:-HEAD}"
 export GRAPHNINJA_JOERN_JAVA_OPTS="${INPUT_JOERN_JAVA_OPTS:--Xmx4g}"

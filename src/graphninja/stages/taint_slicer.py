@@ -83,7 +83,8 @@ def extract_pr_taint_slices(
             )
 
         sink_step = steps[-1]
-        sink_name = str(item.get("sink_name", "")).strip() or _infer_sink_name(sink_step.code)
+        raw_sink = str(item.get("sink_name", "")).strip() or _infer_sink_name(sink_step.code)
+        sink_name = raw_sink.rsplit("::", 1)[-1]
         rule = SINK_LOOKUP.get(sink_name)
         category = rule.category if rule else "Tainted Dataflow to Dangerous Sink"
         cwe_hint = rule.cwe_hint if rule else "CWE-20"
@@ -115,8 +116,8 @@ def extract_pr_taint_slices(
     for d_idx, ds in enumerate(raw.get("direct_sinks", []), start=1):
         rel_file = _normalize_repo_relpath(str(ds.get("file", "")), repo_path)
         line_no = int(ds.get("line", -1))
-        sink_name = str(ds.get("sink_name", ""))
-        if line_no <= 0 or not diff.is_line_in_diff(rel_file, line_no):
+        sink_name = str(ds.get("sink_name", "")).rsplit("::", 1)[-1]
+        if line_no <= 0 or not diff.is_line_in_diff(rel_file, line_no, margin=3):
             continue
         sig = (rel_file, line_no, sink_name)
         if sig in seen_signatures:

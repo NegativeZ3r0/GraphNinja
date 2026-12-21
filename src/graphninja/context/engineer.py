@@ -2,7 +2,60 @@
 
 from __future__ import annotations
 
+import re
+
 from graphninja.models import EngineeredContext, PRDiffContext, TaintSlice
+
+_GUARD_REMOVAL_RE = re.compile(
+    r"\b(sizeof|NULL|nullptr|OVERFLOW|max|min|cap|capacity|limit|bound|bounds|len|length|size)\b"
+    r"|(>=|<=|!=|==|<|>)",
+    re.IGNORECASE,
+)
+
+
+def extract_removed_guard_alerts(diff: PRDiffContext) -> list[str]:
+    """Flag deleted conditional/bounds-check lines in PR hunks that may indicate weakened guards."""
+    alerts: list[str] = []
+    for cf in diff.changed_files:
+        for hunk in cf.hunks:
+            for line in hunk.patch_lines:
+                if not line.startswith("-") or line.startswith("---"):
+                    continue
+                code = line[1:].strip()
+                if not code or code.startswith(("//", "/*", "*")):
+                    continue
+                if ("if" in code or "return" in code or "assert" in code or "sizeof" in code) and _GUARD_REMOVAL_RE.search(code):
+                    alerts.append(
+                        f"- `{cf.path}` (around line {hunk.new_start}): removed check `{code[:140]}`"
+                    )
+    return alerts
+
+
+_LIFECYCLE_ADD_RE = re.compile(r"\b(delete\s*\[?\]?\s+[A-Za-z_]|free\s*\(|realloc\s*\()")
+_LIFECYCLE_DEL_RE = re.compile(r"\.(clear|erase|reset)\s*\(")
+
+
+def extract_memory_lifecycle_alerts(diff: PRDiffContext) -> list[str]:
+    """Flag added raw deallocations (`delete`/`free`) or removed container `.clear()`/`.erase()` calls."""
+    alerts: list[str] = []
+    for cf in diff.changed_files:
+        for hunk in cf.hunks:
+            for line in hunk.patch_lines:
+                if line.startswith("+") and not line.startswith("+++"):
+                    code = line[1:].strip()
+                    if code and not code.startswith(("//", "/*", "*")) and _LIFECYCLE_ADD_RE.search(code):
+                        alerts.append(
+                            f"- `{cf.path}` (around line {hunk.new_start}): added deallocation `{code[:140]}` "
+                            "— verify all containers/maps/pools erase or update this pointer on every branch (CWE-416/CWE-415)"
+                        )
+                elif line.startswith("-") and not line.startswith("---"):
+                    code = line[1:].strip()
+                    if code and not code.startswith(("//", "/*", "*")) and _LIFECYCLE_DEL_RE.search(code):
+                        alerts.append(
+                            f"- `{cf.path}` (around line {hunk.new_start}): removed container cleanup `{code[:140]}` "
+                            "— verify no stale/dangling raw pointers remain"
+                        )
+    return alerts
 
 
 def deduplicate_and_rank_slices(
@@ -37,14 +90,14 @@ def _format_diff_section(diff: PRDiffContext, char_budget: int) -> str:
     for cf in diff.changed_files:
         header = f"\n### `{cf.path}` ({cf.status})"
         if used + len(header) > char_budget:
-            parts.append("\n... (remaining diff hunks truncated; use `repo_read_lines` to inspect)")
+            parts.append("\n... (remaining diff hunks truncated; use `read_file` to inspect)")
             break
         parts.append(header)
         used += len(header)
         for hunk in cf.hunks:
             block = "\n```diff\n" + "\n".join(hunk.patch_lines) + "\n```"
             if used + len(block) > char_budget:
-                parts.append("\n... (hunk truncated; use `repo_read_lines` to inspect)")
+                parts.append("\n... (hunk truncated; use `read_file` to inspect)")
                 return "\n".join(parts)
             parts.append(block)
             used += len(block)
@@ -88,14 +141,40 @@ def build_llm_context(
     diff_budget = int(max_context_chars * 0.35)
     slices_budget = max_context_chars - diff_budget - 1_500
 
+    removed_guards = extract_removed_guard_alerts(diff)
+    lifecycle_alerts = extract_memory_lifecycle_alerts(diff)
     sections: list[str] = [
         "# GraphNinja C/C++ Security Review Context",
         pr_summary,
-        "",
-        _format_diff_section(diff, char_budget=diff_budget),
-        "",
-        "## Joern Inter-Procedural Taint Slices",
     ]
+    if removed_guards:
+        sections.extend(
+            [
+                "",
+                "## Removed or Weakened Safety Checks Detected in Diff (High Priority)",
+                "Inspect these removed bounds/null/overflow checks first—removing a guard before a "
+                "buffer write (`memcpy`, `strcpy`, indexing) or allocation is a primary regression pattern:",
+                *removed_guards[:20],
+            ]
+        )
+    if lifecycle_alerts:
+        sections.extend(
+            [
+                "",
+                "## Memory Lifecycle & Pointer Ownership Changes Detected in Diff (High Priority)",
+                "Inspect these raw deallocations and container-cleanup changes first for Use-After-Free "
+                "(CWE-416) and Double-Free (CWE-415) across conditional branches and destructors:",
+                *lifecycle_alerts[:20],
+            ]
+        )
+    sections.extend(
+        [
+            "",
+            _format_diff_section(diff, char_budget=diff_budget),
+            "",
+            "## Joern Inter-Procedural Taint Slices",
+        ]
+    )
 
     used_slice_chars = 0
     included_slices: list[TaintSlice] = []
@@ -112,18 +191,17 @@ def build_llm_context(
     if not included_slices:
         sections.append(
             "\nNo automatic source-to-sink taint slices matched. Inspect the PR diff hunks above "
-            "and use the Joern CPG tools (`joern_get_call_graph`, `joern_get_method_source`, "
-            "`joern_get_type_definition`, `joern_trace_dataflow`) if any unsafe pattern is visible."
+            "and use `inspect_symbol`, `find_references`, or `read_file` (batching calls in parallel) if any unsafe pattern is visible."
         )
 
     sections.extend(
         [
             "",
             "## Review Instructions",
-            "1. Verify each candidate slice before reporting it: use Joern tools to inspect callers, "
-            "struct/buffer sizes (`joern_get_type_definition`), and branch guards (`joern_get_control_structures`).",
-            "2. Discard false positives where bounds checks, length limits, or sanitization prevent exploitation.",
-            "3. For every confirmed vulnerability, provide a precise root-cause explanation, CWE ID, "
+            "1. Verify each candidate slice using `inspect_symbol` (definition, callers, struct sizes, and guards) "
+            "or `find_references` (cross-file uses & dataflow), batching independent calls in one turn.",
+            "2. Ignore false positives where bounds checks, length limits, or input validation already guard the call.",
+            "3. For each confirmed safety issue, explain the missing check, cite the CWE ID, and provide "
             "and a drop-in C/C++ `suggested_patch` replacing `start_line..end_line` cleanly.",
         ]
     )

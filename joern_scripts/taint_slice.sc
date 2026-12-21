@@ -48,7 +48,7 @@ import ujson._
     val elements = flow.elements.map { elem =>
       val methodOpt = elem match {
         case cfg: io.shiftleft.codepropertygraph.generated.nodes.CfgNode =>
-          cfg.method.fullName.headOption.getOrElse("<unknown>")
+          Option(cfg.method).map(_.fullName).getOrElse("<unknown>")
         case _ => "<unknown>"
       }
       val fileOpt = elem match {

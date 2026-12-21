@@ -54,7 +54,7 @@ def test_github_reporter_publishes_inline_comments_for_diff_lines() -> None:
     report = AnalysisReport(
         base_sha="aaa",
         head_sha="bbb",
-        model="gemini-2.5-pro",
+        model="gemini-4-hydrogen",
         cpp_files_indexed=3,
         changed_cpp_files=1,
         taint_slices_found=2,
