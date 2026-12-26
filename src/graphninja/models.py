@@ -1,9 +1,9 @@
-"""Core domain models shared across all five GraphNinja pipeline stages."""
+"""Core domain models shared across all five GraphNinja v0.2.0 pipeline stages."""
 
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Literal, Self
+from typing import Any, Literal, Self
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -39,9 +39,17 @@ class ChangedFile(BaseModel):
     def touches_line(self, line: int, margin: int = 0) -> bool:
         return any(h.contains_line(line, margin=margin) for h in self.hunks)
 
+    def format_diff_for_range(self, start_line: int, end_line: int) -> str:
+        """Render diff hunks overlapping `[start_line, end_line]`."""
+        blocks: list[str] = []
+        for hunk in self.hunks:
+            if hunk.new_end >= start_line and hunk.new_start <= end_line:
+                blocks.append("\n".join(hunk.patch_lines))
+        return "\n".join(blocks)
+
 
 class PRDiffContext(BaseModel):
-    """Parsed PR diff metadata for Stage 2 and Stage 5."""
+    """Parsed PR diff metadata for Stages 1, 2, 3, and 5."""
 
     base_sha: str
     head_sha: str
@@ -51,7 +59,7 @@ class PRDiffContext(BaseModel):
     def file_paths(self) -> list[str]:
         return [f.path for f in self.changed_files if f.status != "deleted"]
 
-    def is_line_in_diff(self, file_path: str, line: int, margin: int = 0) -> bool:
+    def get_file(self, file_path: str) -> ChangedFile | None:
         normalized = file_path.replace("\\", "/").lstrip("./")
         for cf in self.changed_files:
             cf_norm = cf.path.replace("\\", "/").lstrip("./")
@@ -60,54 +68,100 @@ class PRDiffContext(BaseModel):
                 or cf_norm.endswith(f"/{normalized}")
                 or normalized.endswith(f"/{cf_norm}")
             ):
-                return cf.touches_line(line, margin=margin)
-        return False
+                return cf
+        return None
+
+    def is_line_in_diff(self, file_path: str, line: int, margin: int = 0) -> bool:
+        cf = self.get_file(file_path)
+        if cf is None:
+            return False
+        return cf.touches_line(line, margin=margin)
 
 
 class CPGBuildResult(BaseModel):
-    """Output artifact metadata from Stage 1 (full codebase CPG build)."""
+    """Output artifact metadata from Stage 1 (diff-scoped Joern v2.0.x CPG build)."""
 
     cpg_path: Path
+    stage_dir: Path
+    manifest_path: Path
     source_root: Path
     cpp_file_count: int
     build_seconds: float
 
 
-class TaintStep(BaseModel):
-    """A single node along an inter-procedural Joern dataflow path."""
+class IntraFunctionCPG(BaseModel):
+    """An intra-procedural C/C++ function CPG exported by Joern v2.0.x in Stage 2."""
 
-    file: str
-    line: int
-    method: str
-    code: str
-    label: str = ""
+    file_path: str
+    function_name: str
+    full_name: str
+    start_line: int
+    end_line: int
+    total_method_nodes: int
+    exported_nodes: int
+    was_sliced: bool = False
+    slice_mode: str = "auto"
+    reaching_def_edges: int = 0
+    cpg_json: dict[str, Any] = Field(default_factory=dict)
+    taint_paths: list[list[dict[str, Any]]] = Field(default_factory=list)
+    source_code: str = ""
+    modified_lines: list[int] = Field(default_factory=list)
+    diff_snippet: str = ""
 
 
-class TaintSlice(BaseModel):
-    """A PR-relevant taint flow slice extracted from Joern in Stage 2."""
+class AttentionNode(BaseModel):
+    """Explainability hint from FastVulnGNN's learned attention pooling layer."""
 
-    slice_id: str
-    category: str = Field(
-        description="Vulnerability family, e.g. Buffer Overflow, Command Injection"
-    )
-    cwe_hint: str = Field(default="CWE-20")
-    source_name: str
-    sink_name: str
-    sink_file: str
-    sink_line: int
-    sink_method: str
-    touches_pr_diff: bool = True
-    risk_score: float = Field(default=0.5, ge=0.0, le=1.0)
-    steps: list[TaintStep] = Field(default_factory=list)
-    enclosing_code: str = ""
+    node_id: int | str | None = None
+    label: str = "UNKNOWN"
+    line_number: int | None = None
+    code: str = ""
+    weight: float = 0.0
+
+
+class GNNCandidate(BaseModel):
+    """A FastVulnGNN-scored intra-procedural function candidate produced in Stage 3."""
+
+    candidate_id: str
+    file_path: str
+    function_name: str
+    full_name: str
+    start_line: int
+    end_line: int
+    vuln_prob: float = Field(ge=0.0, le=1.0)
+    num_nodes: int
+    num_edges: int
+    was_sliced: bool = False
+    was_truncated: bool = False
+    reaching_def_edges: int = 0
+    top_attention_nodes: list[AttentionNode] = Field(default_factory=list)
+    taint_paths: list[list[dict[str, Any]]] = Field(default_factory=list)
+    source_code: str = ""
+    diff_snippet: str = ""
+    modified_lines: list[int] = Field(default_factory=list)
+    is_mock_score: bool = False
+
+
+class GNNFunctionScore(BaseModel):
+    """Compact per-function FastVulnGNN score summary stored in AnalysisReport."""
+
+    file_path: str
+    function_name: str
+    start_line: int
+    end_line: int
+    vuln_prob: float
+    num_nodes: int
+    num_edges: int
+    flagged: bool
+    was_sliced: bool = False
 
 
 class EngineeredContext(BaseModel):
-    """Token-budgeted, ranked context bundle forwarded to Gemini in Stage 3."""
+    """Token-budgeted, GNN-ranked context bundle forwarded to Gemini in Stage 4."""
 
     pr_summary: str
-    selected_slices: list[TaintSlice] = Field(default_factory=list)
-    dropped_slice_count: int = 0
+    selected_candidates: list[GNNCandidate] = Field(default_factory=list)
+    dropped_candidate_count: int = 0
     prompt_text: str
 
 
@@ -139,7 +193,7 @@ class Finding(BaseModel):
         default="",
         description="Drop-in replacement lines for start_line..end_line (no ``` fences).",
     )
-    related_slice_ids: list[str] = Field(default_factory=list)
+    related_candidate_ids: list[str] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _validate_line_range(self) -> Self:
@@ -151,16 +205,20 @@ class Finding(BaseModel):
 
 
 class AnalysisReport(BaseModel):
-    """End-to-end report emitted by GraphNinja and posted to the GitHub PR."""
+    """End-to-end report emitted by GraphNinja v0.2.0 and posted to the GitHub PR."""
 
+    pipeline_mode: str = "experimental-intra-fastvulngnn"
     base_sha: str
     head_sha: str
     model: str
     cpp_files_indexed: int
     changed_cpp_files: int
-    taint_slices_found: int
-    taint_slices_analyzed: int
-    agent_turns_used: int
+    functions_extracted: int = 0
+    gnn_flagged_count: int = 0
+    gnn_candidates_analyzed: int = 0
+    gnn_threshold: float = 0.50
+    gnn_scores: list[GNNFunctionScore] = Field(default_factory=list)
+    agent_turns_used: int = 0
     prompt_tokens: int = 0
     output_tokens: int = 0
     tool_calls: list[ToolCallTrace] = Field(default_factory=list)

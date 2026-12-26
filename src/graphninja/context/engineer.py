@@ -1,10 +1,10 @@
-"""Stage 3: Context engineering — deduplicate, rank, and budget CPG taint slices for Gemini."""
+"""Stage 3: Context engineering — package FastVulnGNN-ranked intra-procedural CPGs for Gemini."""
 
 from __future__ import annotations
 
 import re
 
-from graphninja.models import EngineeredContext, PRDiffContext, TaintSlice
+from graphninja.models import EngineeredContext, GNNCandidate, PRDiffContext
 
 _GUARD_REMOVAL_RE = re.compile(
     r"\b(sizeof|NULL|nullptr|OVERFLOW|max|min|cap|capacity|limit|bound|bounds|len|length|size)\b"
@@ -73,32 +73,6 @@ def extract_memory_lifecycle_alerts(diff: PRDiffContext) -> list[str]:
     return alerts
 
 
-def deduplicate_and_rank_slices(
-    slices: list[TaintSlice],
-    max_slices: int = 25,
-) -> tuple[list[TaintSlice], int]:
-    """Deduplicate slices targeting the same sink site and prioritize PR-touching high-risk flows."""
-    best_by_sink: dict[tuple[str, int, str], TaintSlice] = {}
-    for sl in slices:
-        key = (sl.sink_file, sl.sink_line, sl.sink_name)
-        existing = best_by_sink.get(key)
-        if existing is None or (sl.touches_pr_diff, sl.risk_score, len(sl.steps)) > (
-            existing.touches_pr_diff,
-            existing.risk_score,
-            len(existing.steps),
-        ):
-            best_by_sink[key] = sl
-
-    ranked = sorted(
-        best_by_sink.values(),
-        key=lambda s: (s.touches_pr_diff, s.risk_score, len(s.steps)),
-        reverse=True,
-    )
-    selected = ranked[:max_slices]
-    dropped = max(0, len(ranked) - len(selected))
-    return selected, dropped
-
-
 def _format_diff_section(diff: PRDiffContext, char_budget: int) -> str:
     parts: list[str] = ["## Pull Request C/C++ Diff Hunks"]
     used = len(parts[0])
@@ -123,47 +97,66 @@ def _format_diff_section(diff: PRDiffContext, char_budget: int) -> str:
     return "\n".join(parts)
 
 
-def _format_slice(sl: TaintSlice) -> str:
+def _format_candidate(cand: GNNCandidate) -> str:
     lines = [
-        f"### [{sl.slice_id}] {sl.category} ({sl.cwe_hint})",
-        f"- **Sink**: `{sl.sink_name}` at `{sl.sink_file}:{sl.sink_line}` in `{sl.sink_method}`",
-        f"- **Source**: `{sl.source_name}`",
-        f"- **Touches PR diff**: `{sl.touches_pr_diff}` | **Heuristic risk**: `{sl.risk_score:.2f}`",
-        "- **Inter-procedural dataflow trace**:",
+        f"### [{cand.candidate_id}] `{cand.function_name}` — `{cand.file_path}:{cand.start_line}-{cand.end_line}`",
+        (
+            f"- **FastVulnGNN Vulnerability Probability**: `{cand.vuln_prob:.4f}` | "
+            f"**CPG Size**: `{cand.num_nodes}` nodes, `{cand.num_edges}` edges, "
+            f"`{cand.reaching_def_edges}` REACHING_DEF edges"
+            + (" (sliced)" if cand.was_sliced or cand.was_truncated else "")
+        ),
     ]
-    for step_idx, step in enumerate(sl.steps, start=1):
-        lines.append(
-            f"  {step_idx}. `{step.file}:{step.line}` (`{step.method}`) — `{step.code}`"
-        )
-    if sl.enclosing_code:
-        lines.append("- **Code around sink**:")
+    if cand.top_attention_nodes:
+        lines.append("- **Top FastVulnGNN Attention-Weighted CPG Nodes**:")
+        for node in cand.top_attention_nodes[:8]:
+            loc = f"L{node.line_number}" if node.line_number is not None else "L?"
+            snippet = node.code.replace("\n", " ")[:120]
+            lines.append(
+                f"  - `{loc}` [{node.label}] (weight={node.weight:.4f}): `{snippet}`"
+            )
+
+    if cand.taint_paths:
+        lines.append("- **Intra-Procedural Dataflow / Taint Paths (Joern v2.0.x)**:")
+        for path_idx, path in enumerate(cand.taint_paths[:4], start=1):
+            chain = " -> ".join(
+                f"L{step.get('lineNumber', '?')}:{str(step.get('code', ''))[:60]}"
+                for step in path
+            )
+            lines.append(f"  {path_idx}. `{chain}`")
+
+    if cand.source_code:
+        lines.append("- **Function Source**:")
         lines.append("```cpp")
-        lines.append(sl.enclosing_code)
+        lines.append(cand.source_code)
         lines.append("```")
+
     return "\n".join(lines)
 
 
 def build_llm_context(
     diff: PRDiffContext,
-    slices: list[TaintSlice],
-    max_slices: int = 25,
+    candidates: list[GNNCandidate],
+    total_extracted: int = 0,
+    gnn_threshold: float = 0.50,
+    dropped_candidates: int = 0,
     max_context_chars: int = 90_000,
 ) -> EngineeredContext:
-    """Assemble a high-signal, token-budgeted security review prompt for Gemini."""
-    selected, dropped = deduplicate_and_rank_slices(slices, max_slices=max_slices)
+    """Assemble a token-budgeted security review prompt from FastVulnGNN-ranked functions."""
     pr_summary = (
         f"Base `{diff.base_sha[:12]}` -> Head `{diff.head_sha[:12]}` | "
         f"{len(diff.changed_files)} changed C/C++ file(s) | "
-        f"{len(selected)} taint slice(s) prioritized ({dropped} lower-priority slice(s) omitted)."
+        f"{total_extracted} intra-procedural CPG(s) scored by FastVulnGNN (threshold={gnn_threshold:.2f}) | "
+        f"{len(candidates)} top candidate(s) prioritized ({dropped_candidates} lower-ranked omitted)."
     )
 
-    diff_budget = int(max_context_chars * 0.35)
-    slices_budget = max_context_chars - diff_budget - 1_500
+    diff_budget = int(max_context_chars * 0.30)
+    cand_budget = max_context_chars - diff_budget - 1_500
 
     removed_guards = extract_removed_guard_alerts(diff)
     lifecycle_alerts = extract_memory_lifecycle_alerts(diff)
     sections: list[str] = [
-        "# GraphNinja C/C++ Security Review Context",
+        "# GraphNinja v0.2.0 (Experimental) — FastVulnGNN + Intra-Procedural CPG Security Review",
         pr_summary,
     ]
     if removed_guards:
@@ -191,43 +184,39 @@ def build_llm_context(
             "",
             _format_diff_section(diff, char_budget=diff_budget),
             "",
-            "## Joern Inter-Procedural Taint Slices",
+            "## FastVulnGNN-Ranked Intra-Procedural Function CPG Candidates",
         ]
     )
 
-    used_slice_chars = 0
-    included_slices: list[TaintSlice] = []
-    for sl in selected:
-        rendered = _format_slice(sl)
-        if used_slice_chars + len(rendered) > slices_budget and included_slices:
-            dropped += 1
+    used_chars = 0
+    included: list[GNNCandidate] = []
+    total_dropped = dropped_candidates
+    for cand in candidates:
+        rendered = _format_candidate(cand)
+        if used_chars + len(rendered) > cand_budget and included:
+            total_dropped += 1
             continue
         sections.append("")
         sections.append(rendered)
-        used_slice_chars += len(rendered)
-        included_slices.append(sl)
-
-    if not included_slices:
-        sections.append(
-            "\nNo automatic source-to-sink taint slices matched. Inspect the PR diff hunks above "
-            "and use `inspect_symbol`, `find_references`, or `read_file` (batching calls in parallel) if any unsafe pattern is visible."
-        )
+        used_chars += len(rendered)
+        included.append(cand)
 
     sections.extend(
         [
             "",
             "## Review Instructions",
-            "1. Verify each candidate slice using `inspect_symbol` (definition, callers, struct sizes, and guards) "
-            "or `find_references` (cross-file uses & dataflow), batching independent calls in one turn.",
-            "2. Ignore false positives where bounds checks, length limits, or input validation already guard the call.",
-            "3. For each confirmed safety issue, explain the missing check, cite the CWE ID, and provide "
-            "and a drop-in C/C++ `suggested_patch` replacing `start_line..end_line` cleanly.",
+            "1. Prioritize the highest-ranked FastVulnGNN candidates and their attention-highlighted lines.",
+            "2. Use `inspect_symbol`, `find_references`, or `read_file` (batching independent calls in parallel) "
+            "to verify callers, struct buffer sizes, and bounds/null guards before confirming a vulnerability.",
+            "3. Ignore false positives where existing checks already handle the edge case safely.",
+            "4. For each confirmed safety issue, cite the CWE ID, include the matching `related_candidate_ids`, "
+            "and provide a drop-in C/C++ `suggested_patch` replacing `start_line..end_line` cleanly.",
         ]
     )
 
     return EngineeredContext(
         pr_summary=pr_summary,
-        selected_slices=included_slices,
-        dropped_slice_count=dropped,
+        selected_candidates=included,
+        dropped_candidate_count=total_dropped,
         prompt_text="\n".join(sections),
     )

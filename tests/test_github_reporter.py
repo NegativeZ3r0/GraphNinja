@@ -57,8 +57,9 @@ def _sample_diff_and_report() -> tuple[PRDiffContext, AnalysisReport]:
         model="gemini-4-hydrogen",
         cpp_files_indexed=3,
         changed_cpp_files=1,
-        taint_slices_found=2,
-        taint_slices_analyzed=2,
+        functions_extracted=3,
+        gnn_flagged_count=2,
+        gnn_candidates_analyzed=2,
         agent_turns_used=3,
         findings=[_sample_finding(line=12), _sample_finding(line=99)],
     )

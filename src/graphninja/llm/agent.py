@@ -1,4 +1,4 @@
-"""Stages 3 & 4: Google Gemini agentic SAST reviewer with Joern CPG tool calling."""
+"""Stage 4: Google Gemini agentic SAST reviewer with Joern CPG tool calling."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import re
 import time
 from typing import Any
 
+import httpx
 from google import genai
 from google.genai import types
 from pydantic import BaseModel, Field
@@ -41,7 +42,9 @@ def _looks_like_refusal(text: str) -> bool:
 
 
 def _is_retryable_llm_error(exc: Exception) -> bool:
-    """Return True for transient Gemini API capacity/rate-limit errors."""
+    """Return True for transient Gemini API capacity, rate-limit, or timeout errors."""
+    if isinstance(exc, (TimeoutError, httpx.TimeoutException, httpx.ConnectError)):
+        return True
     code = getattr(exc, "code", None)
     if isinstance(code, int) and code in _RETRYABLE_STATUS_CODES:
         return True
@@ -65,18 +68,20 @@ def _extract_token_usage(response: Any) -> tuple[int, int]:
 SYSTEM_INSTRUCTION = """\
 You are GraphNinja, a defensive CI/CD pull-request code review assistant helping repository
 maintainers improve C/C++ memory safety and code quality. You are reviewing the maintainers' own
-pull request diff alongside static dataflow paths from a Joern Code Property Graph (CPG).
+pull request diff alongside intra-procedural Code Property Graph (CPG) candidates filtered and
+ranked by FastVulnGNN (with learned node attention weights and intra-procedural taint paths).
 
 Do NOT write exploits or attack payloads. Only perform defensive code review and suggest safe
 C/C++ fixes (bounds checks, safe standard library APIs, proper input validation, null checks).
 
 Workflow:
-1. Review the PR diff hunks and the Joern dataflow traces provided.
+1. Review the PR diff hunks, FastVulnGNN probability scores, attention-highlighted CPG nodes, and
+   intra-procedural taint paths provided.
 2. Use the 3 read-only tools sparingly and batch independent calls in the same turn:
    - `inspect_symbol(name, file_hint)`: get a function's source, callers, callees, and bounds/guard
      checks—or a struct/class's member sizes—in a single CPG query.
-   - `find_references(symbol, trace_to_sink)`: find cross-file call sites/uses and optionally trace
-     inter-procedural dataflow to a sink.
+   - `find_references(symbol, trace_to_sink)`: find call sites/uses and optionally trace dataflow
+     to a sink.
    - `read_file(path, start_line, end_line)`: read exact source lines when drafting a patch.
 3. Ignore false positives where existing checks already handle the edge case safely.
 4. When finished, output ONLY a valid JSON object matching this schema:
@@ -96,7 +101,7 @@ Workflow:
       "dataflow_summary": "input -> intermediate -> call site",
       "remediation_notes": "Why the suggested patch makes this code safer.",
       "suggested_patch": "Exact replacement C/C++ lines for start_line..end_line (NO markdown fences).",
-      "related_slice_ids": ["slice-1"]
+      "related_candidate_ids": ["gnn-1"]
     }
   ]
 }
@@ -265,7 +270,6 @@ class GeminiSecurityAgent:
                 final_text = response.text or ""
                 break
 
-            # Preserve the exact model turn (including thoughts and function_call parts)
             if response.candidates and response.candidates[0].content is not None:
                 history.append(response.candidates[0].content)
 
@@ -301,7 +305,6 @@ class GeminiSecurityAgent:
 
             history.append(types.Content(role="user", parts=response_parts))
         else:
-            # Turn budget exhausted — request a final structured JSON synthesis without tools
             history.append(
                 types.Content(
                     role="user",

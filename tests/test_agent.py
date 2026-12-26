@@ -7,6 +7,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import httpx
+import pytest
 from google.genai import types
 
 from graphninja.config import GraphNinjaSettings, Severity
@@ -74,7 +76,7 @@ class _FakeModelsAPI:
                     "dataflow_summary": "main(argv[1]) -> parse_packet(raw_input) -> strcpy(out->payload)",
                     "remediation_notes": "Use bounded copy with null termination.",
                     "suggested_patch": '    std::snprintf(out->payload, sizeof(out->payload), "%s", raw_input);',
-                    "related_slice_ids": ["slice-1"],
+                    "related_candidate_ids": ["gnn-1"],
                 }
             ],
         }
@@ -254,3 +256,51 @@ def test_agent_tracks_token_usage_and_survives_failed_json_repair(
     assert "could not be parsed" in result.executive_summary.lower()
     assert result.prompt_tokens == 240
     assert result.output_tokens == 60
+
+
+def test_gemini_agent_retries_read_timeout_and_falls_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("graphninja.llm.agent.time.sleep", lambda _s: None)
+    models_tried: list[str] = []
+
+    class _TimeoutModelsAPI:
+        def generate_content(self, model: str, **_: Any) -> Any:
+            models_tried.append(model)
+            if model == "gemini-4-hydrogen":
+                raise httpx.ReadTimeout("The read operation timed out")
+            return SimpleNamespace(
+                function_calls=[],
+                candidates=[],
+                text=json.dumps(
+                    {
+                        "executive_summary": "Recovered after read timeout.",
+                        "findings": [],
+                    }
+                ),
+            )
+
+    registry = JoernToolRegistry(session=_FakeJoernSession(), repo_path=tmp_path)
+    settings = GraphNinjaSettings(
+        repo_path=tmp_path,
+        gemini_api_key="test-key",
+        gemini_model="gemini-4-hydrogen",
+        gemini_fallback_models=("gemini-3.8-flash",),
+        llm_max_retries=1,
+    )
+    agent = GeminiSecurityAgent(
+        settings=settings,
+        tool_registry=registry,
+        client=SimpleNamespace(models=_TimeoutModelsAPI()),
+    )
+
+    result = agent.analyze(
+        EngineeredContext(pr_summary="test", prompt_text="Analyze this PR.")
+    )
+
+    assert models_tried == [
+        "gemini-4-hydrogen",
+        "gemini-4-hydrogen",
+        "gemini-3.8-flash",
+    ]
+    assert result.executive_summary == "Recovered after read timeout."

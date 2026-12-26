@@ -1,4 +1,4 @@
-"""Stage 5: GitHub PR Review publisher with inline code suggestions and summary report."""
+"""Stage 5: GitHub PR Review publisher with inline code suggestions and FastVulnGNN summary."""
 
 from __future__ import annotations
 
@@ -52,17 +52,20 @@ def render_summary_markdown(report: AnalysisReport) -> str:
     counts = Counter(f.severity for f in report.findings)
     lines = [
         REPORT_MARKER,
-        "## GraphNinja Agentic SAST Report",
+        "## GraphNinja Agentic SAST Report (v0.2.0 Experimental — FastVulnGNN)",
         "",
         report.executive_summary
-        or "Automated Joern CPG + Gemini security analysis complete.",
+        or "Automated Joern v2.0.x intra-procedural CPG + FastVulnGNN + Gemini security analysis complete.",
         "",
         "| Metric | Value |",
         "| :--- | :--- |",
+        f"| Pipeline Mode | `{report.pipeline_mode}` |",
         f"| Model | `{report.model}` |",
-        f"| C/C++ Files Indexed (CPG) | {report.cpp_files_indexed} |",
+        f"| C/C++ Files Staged (CPG) | {report.cpp_files_indexed} |",
         f"| PR Changed C/C++ Files | {report.changed_cpp_files} |",
-        f"| Taint Slices Found / Analyzed | {report.taint_slices_found} / {report.taint_slices_analyzed} |",
+        f"| Intra-Procedural Functions Extracted | {report.functions_extracted} |",
+        f"| FastVulnGNN Flagged / Forwarded (threshold `{report.gnn_threshold:.2f}`) | "
+        f"{report.gnn_flagged_count} / {report.gnn_candidates_analyzed} |",
         f"| Agent Turns / Joern Tool Calls | {report.agent_turns_used} / {len(report.tool_calls)} |",
         *(
             [
@@ -76,6 +79,24 @@ def render_summary_markdown(report: AnalysisReport) -> str:
         f"{counts[Severity.MEDIUM]} / {counts[Severity.LOW]} |",
         "",
     ]
+
+    if report.gnn_scores:
+        lines.extend(
+            [
+                "<details><summary>FastVulnGNN Intra-Procedural Ranking "
+                f"({len(report.gnn_scores)} function(s) scored)</summary>",
+                "",
+                "| Function | Location | Vuln Prob | Nodes / Edges | Status |",
+                "| :--- | :--- | :---: | :---: | :---: |",
+            ]
+        )
+        for score in report.gnn_scores[:25]:
+            status = "FLAGGED" if score.flagged else "filtered"
+            lines.append(
+                f"| `{score.function_name}` | `{score.file_path}:{score.start_line}` | "
+                f"`{score.vuln_prob:.4f}` | {score.num_nodes} / {score.num_edges} | {status} |"
+            )
+        lines.extend(["", "</details>", ""])
 
     if not report.findings:
         lines.append(
@@ -266,12 +287,10 @@ class GitHubPRReporter:
             }
 
         if resp.status_code == 422 and payload["comments"]:
-            # Some line numbers may not map cleanly to GitHub's diff position; retry summary-only
             payload["comments"] = []
             resp = self._client.post(review_url, json=payload)
 
         if resp.status_code == 422:
-            # e.g. REQUEST_CHANGES on own PR or unmappable review state; fall back to issue comment
             return self.upsert_summary_comment(report)
 
         if resp.status_code == 403:

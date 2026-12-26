@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from google.genai import types
 
@@ -13,9 +13,14 @@ from graphninja.joern.queries import (
     build_find_references_query,
     build_inspect_symbol_query,
 )
-from graphninja.stages.taint_slicer import QueryExecutor
 
 _MAX_TOOL_RESPONSE_CHARS = 8_000
+
+
+class QueryExecutor(Protocol):
+    """Protocol satisfied by JoernSession (or a test double)."""
+
+    def query_json(self, cpgql: str) -> dict[str, Any]: ...
 
 
 class JoernToolRegistry:
@@ -36,7 +41,7 @@ class JoernToolRegistry:
             types.FunctionDeclaration(
                 name="inspect_symbol",
                 description=(
-                    "Inspect a C/C++ function, struct, or class using the whole-codebase CPG. "
+                    "Inspect a C/C++ function, struct, or class using the Joern CPG. "
                     "Returns its definition, struct member types/buffer sizes, callers, callees, "
                     "and branch/bounds-check conditions in one call."
                 ),
@@ -58,8 +63,8 @@ class JoernToolRegistry:
             types.FunctionDeclaration(
                 name="find_references",
                 description=(
-                    "Find all call sites and uses of a function or variable across the codebase CPG. "
-                    "Optionally set `trace_to_sink` to trace inter-procedural dataflow paths from "
+                    "Find all call sites and uses of a function or variable across the CPG. "
+                    "Optionally set `trace_to_sink` to trace dataflow paths from "
                     "`symbol` to a sink function/variable."
                 ),
                 parameters=types.Schema(

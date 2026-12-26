@@ -1,5 +1,5 @@
-name: "GraphNinja — Agentic C/C++ SAST"
-description: "Joern CPG taint slicing + Gemini agentic security review with drop-in PR patch suggestions"
+name: "GraphNinja (v0.2.0 Experimental) — FastVulnGNN + Intra-Procedural CPG SAST"
+description: "Joern v2.0.x intra-procedural CPGs + FastVulnGNN Stage-3 ranking + Gemini agentic C/C++ security review"
 author: "GraphNinja"
 
 branding:
@@ -26,17 +26,33 @@ inputs:
     required: false
     default: "HEAD"
   joern-java-opts:
-    description: "JVM memory flags passed to Joern (c2cpg/joern-parse and server)"
+    description: "JVM memory flags passed to Joern v2.0.x (joern-parse, export script, and server)"
     required: false
     default: "-Xmx4g"
+  slice-mode:
+    description: "Intra-procedural CPG slicing mode (auto, always, never)"
+    required: false
+    default: "auto"
+  slice-node-threshold:
+    description: "Node count above which auto slicing activates for an intra-procedural function CPG"
+    required: false
+    default: "800"
+  gnn-threshold:
+    description: "FastVulnGNN vulnerability probability threshold (0.0-1.0) to forward functions to Gemini"
+    required: false
+    default: "0.50"
+  max-candidates:
+    description: "Maximum FastVulnGNN-ranked functions forwarded into the Gemini context window"
+    required: false
+    default: "15"
+  gnn-model-path:
+    description: "Optional custom path to a FastVulnGNN .pt checkpoint (defaults to baked HuggingFace checkpoint)"
+    required: false
+    default: ""
   max-agent-turns:
     description: "Maximum Gemini tool-calling turns per PR review"
     required: false
     default: "12"
-  max-slices:
-    description: "Maximum taint slices forwarded into the LLM context window"
-    required: false
-    default: "25"
   fail-on-severity:
     description: "Fail the workflow if a finding meets or exceeds this severity (none, low, medium, high, critical)"
     required: false
@@ -51,6 +67,8 @@ outputs:
     description: "Total number of verified vulnerabilities found"
   highest-severity:
     description: "Highest severity detected (none, low, medium, high, critical)"
+  gnn-flagged-count:
+    description: "Number of intra-procedural functions flagged by FastVulnGNN above gnn-threshold"
   report-json:
     description: "Path to the generated JSON report inside the workspace"
   report-markdown:

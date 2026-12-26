@@ -1,60 +1,47 @@
-"""Tests for Stage 3 context engineering."""
+"""Tests for Stage 3 context engineering with FastVulnGNN candidates."""
 
 from __future__ import annotations
 
-from graphninja.context.engineer import build_llm_context, deduplicate_and_rank_slices
+from graphninja.context.engineer import build_llm_context
 from graphninja.models import (
+    AttentionNode,
     ChangedFile,
     DiffHunk,
+    GNNCandidate,
     PRDiffContext,
-    TaintSlice,
-    TaintStep,
 )
 
 
-def _make_slice(
-    slice_id: str, line: int, risk: float, touches_diff: bool
-) -> TaintSlice:
-    return TaintSlice(
-        slice_id=slice_id,
-        category="Buffer Overflow",
-        cwe_hint="CWE-120",
-        source_name="argv[1]",
-        sink_name="strcpy",
-        sink_file="src/parser.cpp",
-        sink_line=line,
-        sink_method="parse_packet",
-        touches_pr_diff=touches_diff,
-        risk_score=risk,
-        steps=[
-            TaintStep(
-                file="src/main.cpp",
-                line=13,
-                method="main",
-                code="parse_packet(argv[1], &header)",
-            ),
-            TaintStep(
-                file="src/parser.cpp",
-                line=line,
-                method="parse_packet",
+def _make_candidate(
+    candidate_id: str,
+    function_name: str,
+    vuln_prob: float,
+) -> GNNCandidate:
+    return GNNCandidate(
+        candidate_id=candidate_id,
+        file_path="src/parser.cpp",
+        function_name=function_name,
+        full_name=f"parser::{function_name}",
+        start_line=10,
+        end_line=24,
+        vuln_prob=vuln_prob,
+        num_nodes=42,
+        num_edges=88,
+        reaching_def_edges=12,
+        top_attention_nodes=[
+            AttentionNode(
+                node_id=101,
+                label="CALL",
+                line_number=15,
                 code="strcpy(out->payload, raw_input)",
-            ),
+                weight=0.4125,
+            )
         ],
+        source_code="  15:     strcpy(out->payload, raw_input);",
     )
 
 
-def test_deduplicate_and_rank_prefers_pr_touching_high_risk() -> None:
-    slices = [
-        _make_slice("s-low", line=12, risk=0.60, touches_diff=False),
-        _make_slice("s-dup-higher", line=12, risk=0.95, touches_diff=True),
-        _make_slice("s-other", line=20, risk=0.80, touches_diff=True),
-    ]
-    selected, dropped = deduplicate_and_rank_slices(slices, max_slices=10)
-    assert dropped == 0
-    assert [s.slice_id for s in selected] == ["s-dup-higher", "s-other"]
-
-
-def test_build_llm_context_includes_diff_and_slices() -> None:
+def test_build_llm_context_includes_diff_and_gnn_candidates() -> None:
     diff = PRDiffContext(
         base_sha="111111111111",
         head_sha="222222222222",
@@ -74,11 +61,16 @@ def test_build_llm_context_includes_diff_and_slices() -> None:
         ],
     )
     ctx = build_llm_context(
-        diff, [_make_slice("s1", line=12, risk=0.95, touches_diff=True)]
+        diff=diff,
+        candidates=[_make_candidate("gnn-1", "parse_packet", 0.8732)],
+        total_extracted=3,
+        gnn_threshold=0.50,
     )
     assert "src/parser.cpp" in ctx.prompt_text
-    assert "CWE-120" in ctx.prompt_text
-    assert len(ctx.selected_slices) == 1
+    assert "0.8732" in ctx.prompt_text
+    assert "parse_packet" in ctx.prompt_text
+    assert "strcpy(out->payload, raw_input)" in ctx.prompt_text
+    assert len(ctx.selected_candidates) == 1
 
 
 def test_build_llm_context_flags_removed_bounds_check_guard() -> None:

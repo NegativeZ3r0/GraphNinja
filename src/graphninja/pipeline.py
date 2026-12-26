@@ -1,4 +1,4 @@
-"""End-to-end GraphNinja 5-stage Agentic SAST pipeline orchestrator."""
+"""End-to-end GraphNinja v0.2.0 (Experimental) 5-stage Agentic SAST pipeline orchestrator."""
 
 from __future__ import annotations
 
@@ -17,11 +17,12 @@ from graphninja.github.reporter import (
     write_github_step_summary,
 )
 from graphninja.joern.session import JoernSession
-from graphninja.llm.agent import GeminiSecurityAgent
+from graphninja.llm.agent import AgentResult, GeminiSecurityAgent
 from graphninja.llm.tools import JoernToolRegistry
-from graphninja.models import AnalysisReport
-from graphninja.stages.cpg_builder import build_feature_branch_cpg, resolve_joern_binary
-from graphninja.stages.taint_slicer import extract_pr_taint_slices
+from graphninja.models import AnalysisReport, CPGBuildResult
+from graphninja.stages.cpg_builder import build_diff_scoped_cpg, resolve_joern_binary
+from graphninja.stages.gnn_ranker import FastVulnGNNRanker
+from graphninja.stages.intra_cpg_extractor import extract_intra_function_cpgs
 
 console = Console()
 
@@ -46,15 +47,18 @@ def write_github_outputs(
     with Path(output_file).open("a", encoding="utf-8") as fh:
         fh.write(f"findings-count={len(report.findings)}\n")
         fh.write(f"highest-severity={report.highest_severity.value}\n")
+        fh.write(f"gnn-flagged-count={report.gnn_flagged_count}\n")
         fh.write(f"report-json={json_path}\n")
         fh.write(f"report-markdown={md_path}\n")
 
 
 def run_pipeline(settings: GraphNinjaSettings) -> AnalysisReport:
-    """Execute all five GraphNinja stages sequentially on the checked-out feature branch."""
+    """Execute all five GraphNinja v0.2.0 stages (Joern v2.0.x + FastVulnGNN + Gemini)."""
     repository, pr_number, resolved_base = resolve_pr_context_from_env(settings)
 
-    console.rule("[bold purple]GraphNinja — Agentic C/C++ SAST Pipeline[/bold purple]")
+    console.rule(
+        "[bold purple]GraphNinja v0.2.0 (Experimental) — Intra-Procedural CPG + FastVulnGNN[/bold purple]"
+    )
     console.print(f"[cyan]Repo:[/cyan] {settings.repo_path.resolve()}")
 
     # Parse PR diff first so we can skip CPG work when no C/C++ files changed
@@ -74,9 +78,7 @@ def run_pipeline(settings: GraphNinjaSettings) -> AnalysisReport:
             model=settings.gemini_model,
             cpp_files_indexed=0,
             changed_cpp_files=0,
-            taint_slices_found=0,
-            taint_slices_analyzed=0,
-            agent_turns_used=0,
+            gnn_threshold=settings.gnn_threshold,
             executive_summary="No C/C++ source or header files were modified in this pull request.",
         )
         json_path, md_path = write_report_artifacts(report, settings.resolved_work_dir)
@@ -84,58 +86,111 @@ def run_pipeline(settings: GraphNinjaSettings) -> AnalysisReport:
         write_github_step_summary(report)
         return report
 
-    # Stage 1: Full codebase CPG generation of the feature branch
+    cpg_result: CPGBuildResult | None = None
+    if settings.cpg_input_dir is None:
+        settings = settings.model_copy(
+            update={
+                "joern_parse_bin": resolve_joern_binary(settings.joern_parse_bin),
+                "joern_bin": resolve_joern_binary(settings.joern_bin),
+            }
+        )
+        # Stage 1: Diff-scoped Joern v2.0.x CPG build (modified C/C++ files + depth-1 headers)
+        console.print(
+            "[bold]Stage 1/5:[/bold] Building diff-scoped Joern v2.0.x CPG for PR changes..."
+        )
+        cpg_result = build_diff_scoped_cpg(settings, diff)
+        console.print(
+            f"  Built `{cpg_result.cpg_path.name}` across {cpg_result.cpp_file_count} staged C/C++ file(s) "
+            f"in {cpg_result.build_seconds}s."
+        )
+    else:
+        console.print(
+            f"[bold]Stage 1/5:[/bold] Using pre-exported CPGs from `{settings.cpg_input_dir}`."
+        )
+
+    # Stage 2: Intra-procedural function CPG export (MegaVul format via Joern v2.0.x)
     console.print(
-        "[bold]Stage 1/5:[/bold] Building full-codebase Joern CPG for feature branch..."
+        "[bold]Stage 2/5:[/bold] Extracting intra-procedural function CPGs..."
     )
-
-    settings = settings.model_copy(
-        update={
-            "joern_parse_bin": resolve_joern_binary(settings.joern_parse_bin),
-            "joern_bin": resolve_joern_binary(settings.joern_bin),
-        }
+    functions = extract_intra_function_cpgs(
+        settings=settings,
+        cpg_result=cpg_result,
+        diff=diff,
     )
-
-    cpg_result = build_feature_branch_cpg(settings)
     console.print(
-        f"  Built `{cpg_result.cpg_path.name}` across {cpg_result.cpp_file_count} C/C++ files "
-        f"in {cpg_result.build_seconds}s."
+        f"  Extracted {len(functions)} modified intra-procedural function CPG(s)."
     )
 
-    # Keep the compiled CPG hot in a persistent Joern server across Stage 2 and Stage 4
-    with JoernSession(settings=settings, cpg_path=cpg_result.cpg_path) as joern_session:
-        # Stage 2: Inter-procedural taint slicing around PR changes
+    # Stage 3: FastVulnGNN filtering, ranking & context engineering
+    console.print(
+        f"[bold]Stage 3/5:[/bold] Filtering & ranking intra-procedural CPGs with FastVulnGNN "
+        f"(threshold={settings.gnn_threshold:.2f})..."
+    )
+    ranker = FastVulnGNNRanker(settings=settings)
+    ranking = ranker.rank_and_filter(functions)
+    for score in ranking.scores_summary:
+        tag = "[red]FLAGGED[/red]" if score.flagged else "[dim]filtered[/dim]"
         console.print(
-            "[bold]Stage 2/5:[/bold] Running PR-scoped inter-procedural taint slicing..."
+            f"  {tag} `{score.file_path}::{score.function_name}` "
+            f"prob={score.vuln_prob:.4f} (nodes={score.num_nodes}, edges={score.num_edges})"
         )
-        slices = extract_pr_taint_slices(
-            session=joern_session,
-            diff=diff,
-            repo_path=settings.repo_path,
-            max_flows=max(settings.max_slices * 2, 50),
-        )
-        console.print(f"  Extracted {len(slices)} candidate taint slice(s).")
+    console.print(
+        f"  FastVulnGNN scored {len(ranking.all_scored)} function(s); "
+        f"{len(ranking.flagged)} flagged (>= {settings.gnn_threshold:.2f}); "
+        f"{len(ranking.selected)} forwarded to Stage 4."
+    )
 
-        # Stage 3: Context engineering for Gemini
-        console.print(
-            "[bold]Stage 3/5:[/bold] Engineering ranked, token-budgeted LLM context..."
-        )
-        engineered = build_llm_context(
-            diff=diff,
-            slices=slices,
-            max_slices=settings.max_slices,
-            max_context_chars=settings.max_context_chars,
-        )
+    engineered = build_llm_context(
+        diff=diff,
+        candidates=ranking.selected,
+        total_extracted=len(ranking.all_scored),
+        gnn_threshold=settings.gnn_threshold,
+        dropped_candidates=ranking.dropped_count,
+        max_context_chars=settings.max_context_chars,
+    )
 
-        # Stage 4: Agentic review with Joern-powered tool calls
+    # Stage 4: Gemini agentic review (only invoked when FastVulnGNN flags >= 1 candidate)
+    if not engineered.selected_candidates:
         console.print(
-            f"[bold]Stage 4/5:[/bold] Running Gemini ({settings.gemini_model}) with Joern CPG tools..."
+            "[bold]Stage 4/5:[/bold] No functions exceeded FastVulnGNN threshold — skipping Gemini API call."
         )
-        registry = JoernToolRegistry(
-            session=joern_session, repo_path=settings.repo_path
+        agent_result = AgentResult(
+            executive_summary=(
+                f"FastVulnGNN scored {len(ranking.all_scored)} modified C/C++ function(s) "
+                f"and none met the vulnerability threshold ({settings.gnn_threshold:.2f})."
+            ),
+            findings=[],
+            turns_used=0,
         )
-        agent = GeminiSecurityAgent(settings=settings, tool_registry=registry)
-        agent_result = agent.analyze(engineered)
+    else:
+        console.print(
+            f"[bold]Stage 4/5:[/bold] Running Gemini ({settings.gemini_model}) on "
+            f"{len(engineered.selected_candidates)} GNN-ranked candidate(s)..."
+        )
+        if cpg_result is not None:
+            with JoernSession(
+                settings=settings, cpg_path=cpg_result.cpg_path
+            ) as joern_session:
+                registry = JoernToolRegistry(
+                    session=joern_session, repo_path=settings.repo_path
+                )
+                agent = GeminiSecurityAgent(settings=settings, tool_registry=registry)
+                agent_result = agent.analyze(engineered)
+        else:
+            # Offline pre-exported CPG mode without a live cpg.bin server
+            class _NoOpSession:
+                def query_json(self, cpgql: str) -> dict[str, object]:
+                    _ = cpgql
+                    return {
+                        "note": "Live Joern server unavailable in pre-exported CPG mode; use `read_file`."
+                    }
+
+            registry = JoernToolRegistry(
+                session=_NoOpSession(), repo_path=settings.repo_path
+            )
+            agent = GeminiSecurityAgent(settings=settings, tool_registry=registry)
+            agent_result = agent.analyze(engineered)
+
         console.print(
             f"  Completed in {agent_result.turns_used} turn(s) with "
             f"{len(agent_result.tool_calls)} Joern/repo tool call(s); "
@@ -146,10 +201,13 @@ def run_pipeline(settings: GraphNinjaSettings) -> AnalysisReport:
         base_sha=diff.base_sha,
         head_sha=diff.head_sha,
         model=settings.gemini_model,
-        cpp_files_indexed=cpg_result.cpp_file_count,
+        cpp_files_indexed=cpg_result.cpp_file_count if cpg_result is not None else 0,
         changed_cpp_files=len(diff.changed_files),
-        taint_slices_found=len(slices),
-        taint_slices_analyzed=len(engineered.selected_slices),
+        functions_extracted=len(functions),
+        gnn_flagged_count=len(ranking.flagged),
+        gnn_candidates_analyzed=len(engineered.selected_candidates),
+        gnn_threshold=settings.gnn_threshold,
+        gnn_scores=ranking.scores_summary,
         agent_turns_used=agent_result.turns_used,
         prompt_tokens=agent_result.prompt_tokens,
         output_tokens=agent_result.output_tokens,
