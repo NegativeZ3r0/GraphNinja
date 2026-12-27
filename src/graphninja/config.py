@@ -98,7 +98,7 @@ class GraphNinjaSettings(BaseSettings):
     llm_max_retries: int = Field(default=4, ge=0, le=12)
     llm_retry_base_delay_s: float = Field(default=2.0, ge=0.1, le=30.0)
     llm_retry_max_delay_s: float = Field(default=30.0, ge=1.0, le=120.0)
-    llm_request_timeout_s: int = Field(default=60, ge=5, le=300)
+    llm_request_timeout_s: int = Field(default=180, ge=5, le=600)
 
     # GitHub reporting settings
     github_token: str = Field(default="")

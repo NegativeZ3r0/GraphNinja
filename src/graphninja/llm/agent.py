@@ -8,6 +8,7 @@ import re
 import time
 from typing import Any
 
+import httpx
 from google import genai
 from google.genai import types
 from pydantic import BaseModel, Field
@@ -41,7 +42,9 @@ def _looks_like_refusal(text: str) -> bool:
 
 
 def _is_retryable_llm_error(exc: Exception) -> bool:
-    """Return True for transient Gemini API capacity/rate-limit errors."""
+    """Return True for transient Gemini API capacity, rate-limit, or timeout errors."""
+    if isinstance(exc, (TimeoutError, httpx.TimeoutException, httpx.ConnectError)):
+        return True
     code = getattr(exc, "code", None)
     if isinstance(code, int) and code in _RETRYABLE_STATUS_CODES:
         return True

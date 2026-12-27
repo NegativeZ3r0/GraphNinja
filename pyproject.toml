@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "graphninja"
-version = "0.1.0"
+version = "0.1.1"
 description = "Agentic SAST pipeline for C/C++ codebases powered by Joern CPG taint slicing and Google Gemini"
 readme = "README.md"
 requires-python = ">=3.14"
