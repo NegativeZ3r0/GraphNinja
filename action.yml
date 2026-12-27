@@ -76,4 +76,4 @@ outputs:
 
 runs:
   using: "docker"
-  image: "docker://ghcr.io/negativez3r0/graphninja:0.2.0"
+  image: "docker://ghcr.io/negativez3r0/graphninja:0.2"
