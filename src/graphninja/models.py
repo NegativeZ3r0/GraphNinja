@@ -1,4 +1,4 @@
-"""Core domain models shared across all five GraphNinja v0.2.0 pipeline stages."""
+"""Core domain models shared across all five GraphNinja v0.2.x pipeline stages."""
 
 from __future__ import annotations
 
@@ -205,7 +205,7 @@ class Finding(BaseModel):
 
 
 class AnalysisReport(BaseModel):
-    """End-to-end report emitted by GraphNinja v0.2.0 and posted to the GitHub PR."""
+    """End-to-end report emitted by GraphNinja v0.2.x and posted to the GitHub PR."""
 
     pipeline_mode: str = "experimental-intra-fastvulngnn"
     base_sha: str

@@ -1,4 +1,4 @@
-"""Configuration models and exact MegaVul/FastVulnGNN CPG vocabularies for GraphNinja v0.2.0."""
+"""Configuration models and exact MegaVul/FastVulnGNN CPG vocabularies for GraphNinja v0.2.x."""
 
 from __future__ import annotations
 

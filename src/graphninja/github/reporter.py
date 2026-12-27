@@ -52,7 +52,7 @@ def render_summary_markdown(report: AnalysisReport) -> str:
     counts = Counter(f.severity for f in report.findings)
     lines = [
         REPORT_MARKER,
-        "## GraphNinja Agentic SAST Report (v0.2.0 Experimental — FastVulnGNN)",
+        "## GraphNinja Agentic SAST Report (v0.2 Experimental — FastVulnGNN)",
         "",
         report.executive_summary
         or "Automated Joern v2.0.x intra-procedural CPG + FastVulnGNN + Gemini security analysis complete.",

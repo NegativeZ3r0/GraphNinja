@@ -1,6 +1,6 @@
-# GraphNinja (v0.2.0 Experimental — FastVulnGNN + Intra-Procedural CPG)
+# GraphNinja (v0.2.x Experimental — FastVulnGNN + Intra-Procedural CPG)
 
-**GraphNinja v0.2.0** is the experimental release branch of GraphNinja's Agentic SAST pipeline for C/C++ pull requests. It shifts Stage 1–3 to **intra-procedural Code Property Graphs (CPGs)** generated with **Joern v2.0.x (`v2.0.448`)**—matching the exact MegaVul graph representation—and introduces **FastVulnGNN** (`PositiveZ3r0/FastVulnGNN`) as a fast CPU-only Stage-3 filter and ranker before invoking the Google Gemini security agent.
+**GraphNinja v0.2.x** is the experimental release branch of GraphNinja's Agentic SAST pipeline for C/C++ pull requests. It shifts Stage 1–3 to **intra-procedural Code Property Graphs (CPGs)** generated with **Joern v2.0.x (`v2.0.448`)**—matching the exact MegaVul graph representation—and introduces **FastVulnGNN** (`PositiveZ3r0/FastVulnGNN`) as a fast CPU-only Stage-3 filter and ranker before invoking the Google Gemini security agent.
 
 Built with **Python 3.14**, **`uv`**, **Joern `v2.0.448`**, and **CPU-only PyTorch**.
 
@@ -45,7 +45,7 @@ On the held-out MegaVul test split (660 graphs), `PositiveZ3r0/FastVulnGNN` achi
 ## Using as a Containerized GitHub Action
 
 ```yaml
-name: GraphNinja Agentic SAST (v0.2.0 Experimental)
+name: GraphNinja Agentic SAST (v0.2.x Experimental)
 on:
   pull_request:
     paths: ["**/*.c", "**/*.cpp", "**/*.cc", "**/*.h", "**/*.hpp"]
@@ -61,7 +61,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: negativez3r0/GraphNinja@v0.2.0
+      - uses: negativez3r0/GraphNinja@v0.2
         with:
           gemini-api-key: ${{ secrets.GEMINI_API_KEY }}
           github-token: ${{ secrets.GITHUB_TOKEN }}

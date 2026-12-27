@@ -35,7 +35,7 @@ ENV UV_PYTHON_INSTALL_DIR=/opt/python
 # Install Python 3.14 via uv
 RUN uv python install 3.14
 
-# Copy lockfile and install GraphNinja v0.2.0 (including CPU-only PyTorch) reproducibly
+# Copy lockfile and install GraphNinja v0.2.x (including CPU-only PyTorch) reproducibly
 WORKDIR /opt/graphninja
 COPY pyproject.toml uv.lock .python-version README.md ./
 COPY src ./src

@@ -1,4 +1,4 @@
-"""End-to-end GraphNinja v0.2.0 (Experimental) 5-stage Agentic SAST pipeline orchestrator."""
+"""End-to-end GraphNinja v0.2.x (Experimental) 5-stage Agentic SAST pipeline orchestrator."""
 
 from __future__ import annotations
 
@@ -53,11 +53,11 @@ def write_github_outputs(
 
 
 def run_pipeline(settings: GraphNinjaSettings) -> AnalysisReport:
-    """Execute all five GraphNinja v0.2.0 stages (Joern v2.0.x + FastVulnGNN + Gemini)."""
+    """Execute all five GraphNinja v0.2.x stages (Joern v2.0.x + FastVulnGNN + Gemini)."""
     repository, pr_number, resolved_base = resolve_pr_context_from_env(settings)
 
     console.rule(
-        "[bold purple]GraphNinja v0.2.0 (Experimental) — Intra-Procedural CPG + FastVulnGNN[/bold purple]"
+        "[bold purple]GraphNinja v0.2.x (Experimental) — Intra-Procedural CPG + FastVulnGNN[/bold purple]"
     )
     console.print(f"[cyan]Repo:[/cyan] {settings.repo_path.resolve()}")
 

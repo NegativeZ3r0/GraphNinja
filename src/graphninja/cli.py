@@ -14,7 +14,7 @@ from graphninja.pipeline import run_pipeline
 
 app = typer.Typer(
     name="graphninja",
-    help="GraphNinja v0.2.0 (Experimental) — Intra-Procedural Joern v2.0.x CPG + FastVulnGNN + Gemini SAST.",
+    help="GraphNinja v0.2.x (Experimental) — Intra-Procedural Joern v2.0.x CPG + FastVulnGNN + Gemini SAST.",
     no_args_is_help=True,
 )
 console = Console()
@@ -103,7 +103,7 @@ def analyze(
         bool, typer.Option(help="Skip GitHub API calls and write local reports only.")
     ] = True,
 ) -> None:
-    """Run GraphNinja v0.2.0 locally against a C/C++ repository diff."""
+    """Run GraphNinja v0.2.x locally against a C/C++ repository diff."""
     normalized_slice: Literal["auto", "always", "never"]
     s_mode = slice_mode.strip().lower()
     if s_mode == "always":
@@ -140,7 +140,7 @@ def action(
         Path, typer.Option(help="Checked-out repository directory.")
     ] = Path("."),
 ) -> None:
-    """Run GraphNinja v0.2.0 inside a GitHub Action container using GRAPHNINJA_* env vars."""
+    """Run GraphNinja v0.2.x inside a GitHub Action container using GRAPHNINJA_* env vars."""
     settings = GraphNinjaSettings(repo_path=repo)
     _execute_and_check(settings, label="Action")
 
