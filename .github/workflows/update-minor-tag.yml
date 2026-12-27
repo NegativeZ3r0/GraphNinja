@@ -11,7 +11,7 @@ jobs:
   move-tag:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: |
           MINOR_TAG="${GITHUB_REF_NAME%.*}"
           git tag -f "${MINOR_TAG}" "${GITHUB_REF_NAME}"
