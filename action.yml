@@ -1,4 +1,4 @@
-name: "GraphNinja (v0.2.0 Experimental) — FastVulnGNN + Intra-Procedural CPG SAST"
+name: "GraphNinja (v0.2.x Experimental) — FastVulnGNN + Intra-Procedural CPG SAST"
 description: "Joern v2.0.x intra-procedural CPGs + FastVulnGNN Stage-3 ranking + Gemini agentic C/C++ security review"
 author: "GraphNinja"
 
